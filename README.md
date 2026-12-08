@@ -57,6 +57,18 @@ Built as a proving ground toward a **post-quantum, hash-only zkJAM** stack.
 | Browser Gameplay Framerate | ~12 FPS | **Locked 35.0 FPS** (0 ms prove stutter) |
 | Frame #1 SHA-256 vs Interpreter | `07f81865...8a20847` | **`07f81865...8a20847` (bit-exact)** |
 
+### Native CPU Prover (`cargo run --release --bin zkdoom-bench`, AMD Ryzen 9 7945HX, zero `RUSTFLAGS`, runtime AVX-512 + VPCLMULQDQ dispatch)
+
+| Mode | Frames / Proof | Proof Size (Per Frame) | Prove (min / avg) | Verify | Proved FPS |
+|---|---:|---:|---:|---:|---:|
+| **`2^16` (1 frame)** | 1 | 88.9 KB (`88.9 KB/f`) | 3.24 / 3.68 ms | 0.85 ms | **272 FPS** |
+| **`2^20` (16 frames)** | 16 | 146.3 KB (`9.14 KB/f`) | 15.39 / 16.24 ms | 1.32 ms | **985 FPS** |
+| **`2^20` True HVZK (13 frames)** | 13 | 146.2 KB (`11.24 KB/f`) | 43.44 / 45.53 ms | 1.21 ms | **286 FPS** |
+| **`2^24` True HVZK (223 frames)** | 223 | 236.6 KB (`1.06 KB/f`) | 690.2 / 733.5 ms | 2.57 ms | **304 FPS** |
+| **BLAKE3 WOTS+C (`272 B`)** | 1 receipt | 272 B | 58.4 µs (derive+sign) | 27.4 µs | — |
+
+PolkaVM → WASM 1.0 MVP JIT compile (`doom.polkavm` 1,016 KB → 4,036 KB): **11.57 ms** native / **31.8 ms** in-browser WASM.
+
 ### Background Web Worker Prover (Single-Threaded WASM `+simd128`, 533 KB `.wasm`)
 
 | Mode | Frames / Proof | Proof Size (Per Frame) | Prove | Verify | WOTS+C (`272 B`) |
@@ -89,6 +101,9 @@ python3 -m http.server 8080 --directory web
 
 # Test PolkaVM -> WASM 1.0 MVP JIT compiler
 cargo test --release -p polkavm-wasm-jit
+
+# Run reproducible native benchmark suite (zero RUSTFLAGS)
+cargo run --release --bin zkdoom-bench
 
 # Native Alley PVM2 trace prover CLI
 cargo test --release -p pvm2-prover

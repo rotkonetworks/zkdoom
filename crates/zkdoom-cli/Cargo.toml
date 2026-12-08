@@ -9,7 +9,15 @@ description = "zkDOOM end-to-end demo & benchmark: C RV64EM -> Alley PVM2 -> Lig
 name = "zkdoom"
 path = "src/main.rs"
 
+[[bin]]
+name = "zkdoom-bench"
+path = "src/bench.rs"
+
 [dependencies]
 pvm2-trace = { workspace = true }
 pvm2-prover = { workspace = true }
+polkavm-wasm-jit = { path = "../polkavm-wasm-jit" }
+ligerito = { workspace = true }
+ligerito-binary-fields = { workspace = true }
 ligerito-wots = { workspace = true }
+rand = "0.8"
