@@ -1,0 +1,13 @@
+[package]
+name = "pvm2-prover"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Binary-field PVM2 execution prover & verifier backed by Ligerito PCS and BLAKE3 WOTS+C"
+
+[dependencies]
+ligerito = { workspace = true, features = ["prover", "parallel", "hardware-accel"] }
+ligerito-binary-fields = { workspace = true }
+ligerito-merkle = { workspace = true }
+ligerito-wots = { workspace = true }
+pvm2-trace = { workspace = true }
