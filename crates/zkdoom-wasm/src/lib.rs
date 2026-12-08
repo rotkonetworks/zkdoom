@@ -239,7 +239,7 @@ trait ProofScheme {
 
     fn verify_pcs(
         proof: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
-        expected_packed: &[u8],
+        expected_packed: Option<&[u8]>,
         meta: &BatchMeta,
         batch_hash: &[u8; 32],
         stmt: &[u8],
@@ -287,7 +287,7 @@ impl ProofScheme for Fast16 {
 
     fn verify_pcs(
         proof: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
-        expected_packed: &[u8],
+        expected_packed: Option<&[u8]>,
         _meta: &BatchMeta,
         _batch_hash: &[u8; 32],
         stmt: &[u8],
@@ -307,12 +307,18 @@ impl ProofScheme for Fast16 {
             select_post_commit_16,
         ) {
             Ok(Some(vclaims)) => {
-                let matched = vclaims
-                    .iter()
-                    .filter(|c| c.index < SLOT_ELEMS && c.value == packed_word_at(expected_packed, c.index))
-                    .count() as u32;
                 let total = vclaims.len() as u32;
-                (true, total > 0 && matched == total && vclaims.len() == vals.len(), total, matched)
+                let (f_ok, matched) = match expected_packed {
+                    Some(exp) => {
+                        let m = vclaims
+                            .iter()
+                            .filter(|c| c.index < SLOT_ELEMS && c.value == packed_word_at(exp, c.index))
+                            .count() as u32;
+                        (total > 0 && m == total && vclaims.len() == vals.len(), m)
+                    }
+                    None => (total > 0 && vclaims.len() == vals.len(), total),
+                };
+                (true, f_ok, total, matched)
             }
             _ => (false, false, vals.len() as u32, 0),
         }
@@ -356,7 +362,7 @@ impl ProofScheme for Fast20 {
 
     fn verify_pcs(
         proof: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
-        expected_packed: &[u8],
+        expected_packed: Option<&[u8]>,
         meta: &BatchMeta,
         _batch_hash: &[u8; 32],
         stmt: &[u8],
@@ -377,12 +383,18 @@ impl ProofScheme for Fast20 {
             |tr| select_post_commit_20(fc, tr),
         ) {
             Ok(Some(vclaims)) => {
-                let matched = vclaims
-                    .iter()
-                    .filter(|c| c.index < BATCH20_ELEMS && c.value == packed_word_at(expected_packed, c.index))
-                    .count() as u32;
                 let total = vclaims.len() as u32;
-                (true, total > 0 && matched == total && vclaims.len() == vals.len(), total, matched)
+                let (f_ok, matched) = match expected_packed {
+                    Some(exp) => {
+                        let m = vclaims
+                            .iter()
+                            .filter(|c| c.index < BATCH20_ELEMS && c.value == packed_word_at(exp, c.index))
+                            .count() as u32;
+                        (total > 0 && m == total && vclaims.len() == vals.len(), m)
+                    }
+                    None => (total > 0 && vclaims.len() == vals.len(), total),
+                };
+                (true, f_ok, total, matched)
             }
             _ => (false, false, vals.len() as u32, 0),
         }
@@ -474,7 +486,7 @@ impl ProofScheme for Hvzk20 {
     }
     fn verify_pcs(
         proof: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
-        _expected_packed: &[u8],
+        _expected_packed: Option<&[u8]>,
         meta: &BatchMeta,
         batch_hash: &[u8; 32],
         stmt: &[u8],
@@ -514,7 +526,7 @@ impl ProofScheme for Hvzk24 {
     }
     fn verify_pcs(
         proof: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
-        _expected_packed: &[u8],
+        _expected_packed: Option<&[u8]>,
         meta: &BatchMeta,
         batch_hash: &[u8; 32],
         stmt: &[u8],
@@ -585,9 +597,13 @@ fn prove_and_sign<S: ProofScheme>(
 }
 
 /// Generic standalone zero-trust verifier parameterized by `S: ProofScheme`.
+/// When `expected_packed` is `Some(bytes)`, independently hashes the raw DOOM frames AND audits
+/// opened pixel claims directly against them. When `None`, verifies a standalone exported proof
+/// bundle against `claimed_batch_hash`.
 fn verify_scheme<S: ProofScheme>(
     meta: &BatchMeta,
-    expected_packed: &[u8],
+    expected_packed: Option<&[u8]>,
+    claimed_batch_hash: Option<[u8; 32]>,
     proof_bytes: &[u8],
     opened_vals_bytes: &[u8],
     wots_pk_bytes: &[u8],
@@ -617,8 +633,14 @@ fn verify_scheme<S: ProofScheme>(
         return fail("missing ligerito merkle root");
     };
 
-    let active = S::active_byte_len(expected_packed.len(), meta.frame_count);
-    let batch_hash = blake3_hash(S::BATCH_LABEL, &expected_packed[..active]);
+    let batch_hash = match (expected_packed, claimed_batch_hash) {
+        (Some(exp), _) => {
+            let active = S::active_byte_len(exp.len(), meta.frame_count);
+            blake3_hash(S::BATCH_LABEL, &exp[..active])
+        }
+        (None, Some(bh)) => bh,
+        (None, None) => return fail("missing batch hash"),
+    };
     let stmt = meta.statement(&batch_hash);
 
     let (ligerito_ok, frame_match_ok, audited_claims, matched_claims) = S::verify_pcs(
@@ -976,7 +998,50 @@ impl DoomProver {
     }
 }
 
-/// Standalone, zero-trust Main-Thread cryptographic verifier (`(mode, meta, expected, proof) -> Report`).
+fn dispatch_verify(
+    mode: &str,
+    meta: &BatchMeta,
+    expected_packed: Option<&[u8]>,
+    claimed_batch_hash: Option<[u8; 32]>,
+    proof_bytes: &[u8],
+    opened_vals_bytes: &[u8],
+    wots_pk_bytes: &[u8],
+    wots_domain_bytes: &[u8],
+    wots_sig_bytes: &[u8],
+) -> IndependentVerifyReport {
+    match mode {
+        "16" => verify_scheme::<Fast16>(
+            meta, expected_packed, claimed_batch_hash, proof_bytes, opened_vals_bytes,
+            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+        ),
+        "20" => verify_scheme::<Fast20>(
+            meta, expected_packed, claimed_batch_hash, proof_bytes, opened_vals_bytes,
+            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+        ),
+        "20_hvzk" => verify_scheme::<Hvzk20>(
+            meta, expected_packed, claimed_batch_hash, proof_bytes, opened_vals_bytes,
+            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+        ),
+        "24_hvzk" => verify_scheme::<Hvzk24>(
+            meta, expected_packed, claimed_batch_hash, proof_bytes, opened_vals_bytes,
+            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+        ),
+        _ => IndependentVerifyReport {
+            ok: false,
+            ligerito_ok: false,
+            wots_ok: false,
+            frame_match_ok: false,
+            audited_claims: 0,
+            matched_claims: 0,
+            verify_ms: 0.0,
+            batch_hash_hex: String::new(),
+            ligerito_root_hex: String::new(),
+            error_msg: format!("unknown scheme: {mode}"),
+        },
+    }
+}
+
+/// Standalone, zero-trust Main-Thread cryptographic verifier against live rendered DOOM frames.
 #[wasm_bindgen]
 pub fn verify_batch_proof_independent(
     mode: &str,
@@ -1007,34 +1072,46 @@ pub fn verify_batch_proof_independent(
         batch_gas: batch_gas.max(0.0) as u64,
         total_gas: total_gas.max(0.0) as u64,
     };
-    match mode {
-        "16" => verify_scheme::<Fast16>(
-            &meta, expected_packed_bytes, proof_bytes, opened_vals_bytes,
-            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
-        ),
-        "20" => verify_scheme::<Fast20>(
-            &meta, expected_packed_bytes, proof_bytes, opened_vals_bytes,
-            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
-        ),
-        "20_hvzk" => verify_scheme::<Hvzk20>(
-            &meta, expected_packed_bytes, proof_bytes, opened_vals_bytes,
-            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
-        ),
-        "24_hvzk" => verify_scheme::<Hvzk24>(
-            &meta, expected_packed_bytes, proof_bytes, opened_vals_bytes,
-            wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
-        ),
-        _ => IndependentVerifyReport {
-            ok: false,
-            ligerito_ok: false,
-            wots_ok: false,
-            frame_match_ok: false,
-            audited_claims: 0,
-            matched_claims: 0,
-            verify_ms: 0.0,
-            batch_hash_hex: String::new(),
-            ligerito_root_hex: String::new(),
-            error_msg: format!("unknown scheme: {mode}"),
-        },
-    }
+    dispatch_verify(
+        mode, &meta, Some(expected_packed_bytes), None, proof_bytes, opened_vals_bytes,
+        wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+    )
+}
+
+/// Offline verifier for exported `.zkproof.json` files (verifies Ligerito PCS + statement + 272 B WOTS+C
+/// without needing the 4–16 MB raw pixel buffer).
+#[wasm_bindgen]
+pub fn verify_proof_bundle_standalone(
+    mode: &str,
+    program_hash_hex: &str,
+    wad_hash_hex: &str,
+    batch_num: u32,
+    start_frame: u32,
+    end_frame: u32,
+    frame_count: u32,
+    batch_gas: f64,
+    total_gas: f64,
+    prev_hash_hex: &str,
+    batch_hash_hex: &str,
+    proof_bytes: &[u8],
+    opened_vals_bytes: &[u8],
+    wots_pk_bytes: &[u8],
+    wots_domain_bytes: &[u8],
+    wots_sig_bytes: &[u8],
+) -> IndependentVerifyReport {
+    let meta = BatchMeta {
+        prog_hash: parse_hex_32(program_hash_hex),
+        wad_hash: parse_hex_32(wad_hash_hex),
+        prev_hash: parse_hex_32(prev_hash_hex),
+        batch_num,
+        start_frame: if mode == "16" { end_frame } else { start_frame },
+        end_frame,
+        frame_count: if mode == "16" { 1 } else { frame_count },
+        batch_gas: batch_gas.max(0.0) as u64,
+        total_gas: total_gas.max(0.0) as u64,
+    };
+    dispatch_verify(
+        mode, &meta, None, Some(parse_hex_32(batch_hash_hex)), proof_bytes, opened_vals_bytes,
+        wots_pk_bytes, wots_domain_bytes, wots_sig_bytes,
+    )
 }

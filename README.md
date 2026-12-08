@@ -20,17 +20,26 @@ Built as a proving ground toward a **post-quantum, hash-only zkJAM** stack.
          │  • Bit-exact SHA-256 pixel match vs official PolkaVM interpreter
          │  • Zero tail-call opcodes -> runs on Chrome, Firefox, and iPhone/iOS Safari
          │
-         ▼  zero-copy ArrayBuffer transfer to background Web Worker (0 ms gameplay stutter)
-  Ligerito v0.9.0 (GF(2^32)/GF(2^128), BLAKE3) + ligerito-wots (272 B BLAKE3 WOTS+C)
-         │  • MODE: 2^16 (1F MOBILE) — ~3 MB RAM, ~155 ms prove, 8 ms verify (iOS default)
-         │  • MODE: 2^20 (16F)       — 16 frames/proof, 145 KB (9.1 KB/f), 22 ms verify
-         │  • MODE: 2^20 HVZK (13F)  — True HVZK (deg-<148 RS row + 8-col GF(2^128) blinding)
-         │  • MODE: 2^24 HVZK (64F)  — Delayed 16.7M-elem HVZK block, 238 KB (3.7 KB/f), 33 ms ver
-         │  • Live [ZK SIMULATOR]    — Real proof vs zero-witness simulate_zk() bit-balance check
-         │  • Live [TAMPER TEST]     — 3x 1-bit forgery attacks rejected in-browser
+         ▼  Prover-as-a-Function Service<Req, RawBundle> (AbortSignal cancelable, 0 ms stutter)
+  Untrusted Web Worker: DoomProver (ProofScheme trait: Fast16 | Fast20 | Hvzk20 | Hvzk24)
+         │  • PROOF: 2^16 (1F)      — ~3 MB RAM, ~160 ms prove, 9 ms independent verify (iOS default)
+         │  • PROOF: 2^20 (16F)     — 16 frames/proof, 164 KB (10.3 KB/f), 30 ms independent verify
+         │  • PROOF: 2^20 HVZK (13F)— True HVZK (deg-<148 RS row + 8-col GF(2^128) blinding)
+         │  • PROOF: 2^24 HVZK (64F)— 16.7M-elem HVZK block, 261 KB (4.1 KB/f), 65 ms independent ver
+         │
+         ▼  Raw serialized FinalizedLigeritoProof + 272 B BLAKE3 WOTS+C bytes -> Main Thread
+  Zero-Trust Filter Stack: hudMetrics -> hashChain -> independentVerify -> workerProve
+         │  • Main Thread independently verifies every proof against its own rendered DOOM frames
+         │  • Live [ZK SIMULATOR]  — Real proof vs zero-witness simulate_zk() bit-balance check
+         │  • Live [TAMPER TEST]   — 4x 1-bit forgery attacks (proof/pixel/claim/WOTS) rejected
+         │  • [SAVE/VERIFY .PROOF] — Export & independently verify self-contained .zkproof.json files
+         │  • [AUDIO: ON/OFF]      — 44.1 kHz stereo DOOM PCM via Web Audio
 ```
 
-> **Honest scope note:** The browser demo proves Ligerito commitments (and HVZK blinding) over the 320×200 framebuffers, PolkaVM register snapshots, and gas/cgas counters (plus `272 B` WOTS+C receipts) — *not* the full ~12M-instruction CPU execution trace per rendered frame yet. Full execution-trace proving is prototyped natively in `crates/pvm2-prover`.
+> **Honest scope & threat model:**
+> - **Browser scope**: The browser demo proves Ligerito commitments (and HVZK blinding) over the 320×200 framebuffers, PolkaVM register snapshots, and gas/cgas counters (plus `272 B` WOTS+C receipts) — *not* the full ~12M-instruction CPU execution trace per rendered frame yet. Full RV64EM execution-trace proving is prototyped natively in `crates/pvm2-prover`.
+> - **What ZK stops (with full VM proving)**: memory/binary hacks (god mode, noclip, speedhacks, modified WADs/physics), forged scores/replays, client-side state fabrication, and cheating in hidden-information/fog-of-war games (using HVZK).
+> - **What ZK does NOT stop**: read-only / external-oracle cheats — aimbots, TAS bots, wallhacks/ESP on client-known state, or running a second local instance to feed superhuman-but-legal inputs. ZK replaces *client binary trust & server re-execution*, not server-side visibility culling or input-stream bot detection.
 
 ### 2. Native Alley PVM2 Execution Prover (`pvm2-trace` + `pvm2-prover`)
 

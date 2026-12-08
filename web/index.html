@@ -556,11 +556,15 @@
     <button id="btn-mode" disabled>PROOF: 2^20 (16F)</button>
     <button id="btn-autoprove" class="active" disabled>AUTO-PROVE: ON</button>
     <button id="btn-e1m1" disabled>START E1M1</button>
+    <button id="btn-audio" disabled>AUDIO: OFF</button>
     <button id="btn-zksim" disabled>ZK SIMULATOR</button>
     <button id="btn-tamper" disabled>TAMPER TEST</button>
     <button id="btn-fps" disabled>FPS: 35</button>
     <button id="btn-pause" disabled>PAUSE</button>
+    <button id="btn-save" disabled>SAVE .PROOF</button>
+    <button id="btn-verify" disabled>VERIFY .PROOF</button>
     <button id="btn-copy" disabled>COPY JSON</button>
+    <input id="proof-file-input" type="file" accept=".json,.zkproof" style="display:none" />
   </div>
 
   <div class="hud-strip">
@@ -649,6 +653,7 @@ import init, {
   jit_compile_polkavm,
   blake3_hex,
   verify_batch_proof_independent,
+  verify_proof_bundle_standalone,
 } from "./pkg/zkdoom_wasm.js";
 
 const MEM_MASK = 0x01ffffff;
@@ -687,12 +692,16 @@ const btnProve = document.getElementById("btn-prove");
 const btnMode = document.getElementById("btn-mode");
 const btnAutoProve = document.getElementById("btn-autoprove");
 const btnE1M1 = document.getElementById("btn-e1m1");
+const btnAudio = document.getElementById("btn-audio");
 const btnZkSim = document.getElementById("btn-zksim");
 const btnTamper = document.getElementById("btn-tamper");
 const btnFps = document.getElementById("btn-fps");
 const btnPause = document.getElementById("btn-pause");
+const btnSave = document.getElementById("btn-save");
+const btnVerify = document.getElementById("btn-verify");
 const btnCopy = document.getElementById("btn-copy");
 const btnClear = document.getElementById("btn-clear");
+const proofFileInput = document.getElementById("proof-file-input");
 
 const hudFrame = document.getElementById("hud-frame");
 const hudFps = document.getElementById("hud-fps");
@@ -723,6 +732,54 @@ let paused = false;
 let uncapFps = false;
 let autoProve = true;
 let lastProofJson = null;
+let lastExportBundle = null;
+
+// Web Audio 44.1 kHz stereo PCM playback for real 1993 DOOM SFX
+let audioEnabled = false;
+let audioCtx = null;
+let nextAudioTime = 0;
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64 || "");
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function pushDoomAudio(addr, samples) {
+  if (!audioEnabled || !audioCtx || samples <= 0 || samples > 16384) return;
+  if (audioCtx.state === "suspended") return;
+  const now = audioCtx.currentTime;
+  // Drop audio frames if uncapped FPS runs ahead of realtime (>180ms queued)
+  if (nextAudioTime - now > 0.18) return;
+  if (nextAudioTime < now + 0.015) nextAudioTime = now + 0.02;
+
+  const base = addr & MEM_MASK;
+  const byteLen = samples * 4;
+  if (base + byteLen > jitMem.length) return;
+  const view = new DataView(jitMem.buffer, base, byteLen);
+  const buf = audioCtx.createBuffer(2, samples, 44100);
+  const chL = buf.getChannelData(0);
+  const chR = buf.getChannelData(1);
+  for (let i = 0; i < samples; i++) {
+    chL[i] = view.getInt16(i * 4, true) / 32768;
+    chR[i] = view.getInt16(i * 4 + 2, true) / 32768;
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  src.start(nextAudioTime);
+  nextAudioTime += samples / 44100;
+}
 
 // Rolling batch buffer resized to currentScheme().slots
 let batchBuf = new Uint8Array(currentScheme().slots * SLOT_BYTES);
@@ -1036,6 +1093,27 @@ const hudMetricsFilter = async (req, next, signal) => {
     ligerito_root: ver.ligeritoRootHex,
     wots_sig_prefix: rep.wots_sig_hex,
   };
+  lastExportBundle = {
+    format: "zkdoom-proof-v1",
+    mode: stamped.scheme.id,
+    program_hash: progHashHex,
+    wad_hash: wadHashHex,
+    batch_num: stamped.batchNum,
+    start_frame: stamped.startFrame,
+    end_frame: stamped.endFrame,
+    frame_count: stamped.frameCount,
+    batch_gas: stamped.batchGas,
+    total_gas: stamped.totalGas,
+    prev_hash: stamped.prevHashHex,
+    batch_hash: ver.batchHashHex,
+    ligerito_root: ver.ligeritoRootHex,
+    proof_b64: bytesToBase64(res.proofBytes),
+    opened_vals_b64: bytesToBase64(res.openedValsBytes),
+    wots_pk_b64: bytesToBase64(res.wotsPkBytes),
+    wots_domain_b64: bytesToBase64(res.wotsDomainBytes),
+    wots_sig_b64: bytesToBase64(res.wotsSigBytes),
+  };
+  btnSave.disabled = false;
   btnCopy.disabled = false;
 
   const isZk = stamped.scheme.id === "20_hvzk" || stamped.scheme.id === "24_hvzk";
@@ -1592,6 +1670,78 @@ btnPause.addEventListener("click", () => {
   setStatus(paused ? "PAUSED" : "RUNNING 35FPS", paused ? "" : "ok");
 });
 
+btnAudio.addEventListener("click", async () => {
+  audioEnabled = !audioEnabled;
+  if (audioEnabled) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx && AudioCtx) audioCtx = new AudioCtx({ sampleRate: 44100 });
+    if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+    nextAudioTime = audioCtx ? audioCtx.currentTime + 0.02 : 0;
+  }
+  btnAudio.textContent = audioEnabled ? "AUDIO: ON" : "AUDIO: OFF";
+  btnAudio.classList.toggle("active", audioEnabled);
+  appendLog(`${ts()} [AUDIO   ] 44.1kHz stereo DOOM PCM ${audioEnabled ? "ENABLED" : "MUTED"}`, "log-warn");
+});
+
+btnSave.addEventListener("click", () => {
+  if (!lastExportBundle) return;
+  const blob = new Blob([JSON.stringify(lastExportBundle, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `zkdoom-batch-${String(lastExportBundle.batch_num).padStart(4, "0")}-${lastExportBundle.mode}.zkproof.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  appendLog(
+    `${ts()} [EXPORT  ] saved ${a.download} (${(blob.size / 1024).toFixed(1)} KB self-contained proof — edit 1 byte and reload with VERIFY .PROOF to test!)`,
+    "log-warn"
+  );
+});
+
+btnVerify.addEventListener("click", () => {
+  proofFileInput.value = "";
+  proofFileInput.click();
+});
+
+proofFileInput.addEventListener("change", async () => {
+  const file = proofFileInput.files && proofFileInput.files[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (parsed.format !== "zkdoom-proof-v1") throw new Error("not a zkdoom-proof-v1 file");
+    const v = verify_proof_bundle_standalone(
+      parsed.mode,
+      parsed.program_hash,
+      parsed.wad_hash,
+      parsed.batch_num,
+      parsed.start_frame,
+      parsed.end_frame,
+      parsed.frame_count,
+      parsed.batch_gas,
+      parsed.total_gas,
+      parsed.prev_hash,
+      parsed.batch_hash,
+      base64ToBytes(parsed.proof_b64),
+      base64ToBytes(parsed.opened_vals_b64),
+      base64ToBytes(parsed.wots_pk_b64),
+      base64ToBytes(parsed.wots_domain_b64),
+      base64ToBytes(parsed.wots_sig_b64)
+    );
+    const rootMatches = v.ligerito_root_hex === parsed.ligerito_root;
+    const allOk = v.ok && rootMatches;
+    appendLog(
+      `${ts()} [FILE VER] ${file.name}: ${allOk ? "VALID" : "REJECTED"} | mode=${parsed.mode} batch=#${parsed.batch_num} frames=${parsed.start_frame}..${parsed.end_frame} ligerito=${v.ligerito_ok ? "OK" : "FAIL"} wots272=${v.wots_ok ? "OK" : "FAIL"} root=${rootMatches ? "MATCH" : "MISMATCH"} (${v.verify_ms.toFixed(1)}ms)`,
+      allOk ? "log-ok" : "log-err"
+    );
+    if (!allOk && v.error_msg) appendLog(`           REJECT REASON: ${v.error_msg}`, "log-err");
+    setStatus(allOk ? "FILE PROOF OK" : "FILE REJECTED", allOk ? "ok" : "err");
+    v.free();
+  } catch (e) {
+    appendLog(`${ts()} [FILE VER] invalid proof file: ${e}`, "log-err");
+    setStatus("FILE INVALID", "err");
+  }
+});
+
 btnCopy.addEventListener("click", async () => {
   if (!lastProofJson) return;
   try {
@@ -1655,7 +1805,8 @@ async function main() {
           const a1 = Number(jit.r8.value & 0xffffffffn);
           const a2 = Number(jit.r9.value & 0xffffffffn);
           if (idx === 0) {
-            // ext_output_audio (muted)
+            // ext_output_audio(addr, samples) -> 44,100 Hz stereo i16 PCM
+            pushDoomAudio(a0, a1);
           } else if (idx === 1) {
             // ext_output_video(addr, width, height) -> extract exact native 320x200 pixels
             const base = a0 & MEM_MASK;
@@ -1738,10 +1889,12 @@ async function main() {
     btnMode.disabled = false;
     btnAutoProve.disabled = false;
     btnE1M1.disabled = false;
+    btnAudio.disabled = false;
     btnZkSim.disabled = false;
     btnTamper.disabled = false;
     btnFps.disabled = false;
     btnPause.disabled = false;
+    btnVerify.disabled = false;
 
     fpsWindowStart = performance.now();
     lastRafTime = 0;
