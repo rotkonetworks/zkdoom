@@ -811,12 +811,8 @@ function captureCurrentFrameIntoBatch() {
     batchEndFrame = frameNum;
     batchGas += lastGasUsed;
     batchTotalGas = totalGasUsed;
-  } else {
-    writeSlotIntoBatch(maxSlots - 1);
-    batchEndFrame = frameNum;
-    batchTotalGas = totalGasUsed;
+    updateBatchHud();
   }
-  updateBatchHud();
 }
 
 function flushBatchToWorker(kind = "prove_batch") {
@@ -1017,17 +1013,18 @@ function setupWorker(pHash, wHash) {
 
 function rafLoop(now) {
   if (!jit) return;
+  const tsNow = typeof now === "number" ? now : performance.now();
   if (!paused) {
-    if (lastRafTime === 0) lastRafTime = now;
-    const dt = Math.min(100, now - lastRafTime);
-    lastRafTime = now;
+    if (lastRafTime === 0) lastRafTime = tsNow;
+    const dt = Math.min(100, tsNow - lastRafTime);
+    lastRafTime = tsNow;
     ticRemainder += dt;
 
     let ticked = false;
     if (uncapFps) {
       const budgetStart = performance.now();
       let steps = 0;
-      while (steps < 32) {
+      while (steps < 16) {
         try {
           jitTickOnce();
           captureCurrentFrameIntoBatch();
@@ -1041,7 +1038,7 @@ function rafLoop(now) {
           setStatus("TRAP", "err");
           return;
         }
-        if (performance.now() - budgetStart >= 14) break;
+        if (performance.now() - budgetStart >= 8) break;
       }
       ticRemainder = 0;
     } else {
@@ -1071,20 +1068,25 @@ function rafLoop(now) {
       }
     }
 
-    const elapsed = now - fpsWindowStart;
+    const elapsed = tsNow - fpsWindowStart;
     if (elapsed >= 500) {
       const fps = (fpsFrames * 1000) / elapsed;
       const avgTic = ticTimeCount > 0 ? ticTimeAccum / ticTimeCount : 0;
       hudFps.textContent = `${fps.toFixed(1)} FPS (${avgTic.toFixed(1)}ms)`;
       fpsFrames = 0;
-      fpsWindowStart = now;
+      fpsWindowStart = tsNow;
       ticTimeAccum = 0;
       ticTimeCount = 0;
     }
   } else {
-    lastRafTime = now;
+    lastRafTime = tsNow;
   }
-  window.requestAnimationFrame(rafLoop);
+  // In uncapped mode, yield via setTimeout(0) so worker.onmessage is never starved on 120/144Hz monitors!
+  if (uncapFps && !paused) {
+    window.setTimeout(() => rafLoop(performance.now()), 0);
+  } else {
+    window.requestAnimationFrame(rafLoop);
+  }
 }
 
 function codeToDoomKey(code) {
