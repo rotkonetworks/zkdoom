@@ -1,105 +1,47 @@
-// Untrusted background Prover Web Worker running Ligerito v0.9.0 + 272 B BLAKE3 WOTS+C.
-// IMPORTANT: This Worker ONLY proves and signs. It NEVER verifies its own proofs!
-// It sends raw serialized `FinalizedLigeritoProof` + `WotsSignature` bytes back to the Main Thread
-// for independent cryptographic verification via `verify_batch_proof_independent`.
+// Untrusted Prover Worker implementing the remote half of Service<ProveReq, RawProofBundle>.
+// Uses the single polymorphic `DoomProver` facade (lazy RS table init per scheme, iOS-safe).
+// Never verifies its own proofs — transfers raw serialized proof + WOTS+C bytes back to Main Thread.
 
-import init, { BatchProver16, BatchProver20, BatchProver24Zk } from "./pkg/zkdoom_wasm.js";
+import init, { DoomProver } from "./pkg/zkdoom_wasm.js";
 
-let prover16 = null;
-let prover20 = null;
-let prover24 = null;
-let progHash = "";
-let wadHash = "";
-let initialized = false;
-
-function getProver16() {
-  if (!prover16) prover16 = new BatchProver16(progHash, wadHash);
-  return prover16;
-}
-function getProver20() {
-  if (!prover20) prover20 = new BatchProver20(progHash, wadHash);
-  return prover20;
-}
-function getProver24() {
-  if (!prover24) prover24 = new BatchProver24Zk(progHash, wadHash);
-  return prover24;
-}
-
-function proveWithMode(mode, bytes, msg) {
-  if (mode === "16") {
-    return getProver16().prove_frame(
-      bytes,
-      msg.batchNum,
-      msg.prevHashHex,
-      msg.endFrame,
-      msg.batchGas,
-      msg.totalGas
-    );
-  }
-  if (mode === "24_hvzk") {
-    return getProver24().prove_batch_zk(
-      bytes,
-      msg.batchNum,
-      msg.prevHashHex,
-      msg.frameCount,
-      msg.startFrame,
-      msg.endFrame,
-      msg.batchGas,
-      msg.totalGas
-    );
-  }
-  if (mode === "20_hvzk") {
-    return getProver20().prove_batch_zk(
-      bytes,
-      msg.batchNum,
-      msg.prevHashHex,
-      msg.frameCount,
-      msg.startFrame,
-      msg.endFrame,
-      msg.batchGas,
-      msg.totalGas
-    );
-  }
-  return getProver20().prove_batch(
-    bytes,
-    msg.batchNum,
-    msg.prevHashHex,
-    msg.frameCount,
-    msg.startFrame,
-    msg.endFrame,
-    msg.batchGas,
-    msg.totalGas
-  );
-}
+let prover = null;
+let wasmReady = false;
 
 self.onmessage = async (ev) => {
   const msg = ev.data;
   try {
     if (msg.type === "init") {
-      if (!initialized) {
+      if (!wasmReady) {
         await init();
-        initialized = true;
+        wasmReady = true;
       }
-      progHash = msg.programHash;
-      wadHash = msg.wadHash;
-      // Lazily warm only the requested initial prover (keeps mobile/iOS RAM tiny!)
-      if (msg.initialMode === "16") getProver16();
-      else if (msg.initialMode === "24_hvzk") getProver24();
-      else getProver20();
+      if (prover) prover.free();
+      prover = new DoomProver(msg.programHash, msg.wadHash);
+      prover.warm(msg.initialMode || "20");
       self.postMessage({ type: "ready", initialMode: msg.initialMode });
       return;
     }
 
-    if (!initialized) {
-      self.postMessage({ type: "error", jobId: msg.jobId, message: "worker not initialized" });
+    if (!prover) {
+      self.postMessage({ type: "rpc_err", id: msg.id, message: "worker not initialized" });
       return;
     }
 
     const bytes = new Uint8Array(msg.buffer);
     const mode = msg.mode || "20";
 
-    if (msg.type === "prove_batch" || msg.type === "prove_for_tamper") {
-      const bundle = proveWithMode(mode, bytes, msg);
+    if (msg.type === "prove") {
+      const bundle = prover.prove(
+        mode,
+        bytes,
+        msg.batchNum,
+        msg.prevHashHex,
+        msg.frameCount,
+        msg.startFrame,
+        msg.endFrame,
+        msg.batchGas,
+        msg.totalGas
+      );
       const report = {
         mode,
         batch_num: bundle.batch_num,
@@ -127,14 +69,9 @@ self.onmessage = async (ev) => {
 
       self.postMessage(
         {
-          type: msg.type === "prove_for_tamper" ? "tamper_bundle" : "proof_bundle",
-          jobId: msg.jobId,
-          report,
-          proofBytes,
-          openedValsBytes,
-          wotsPkBytes,
-          wotsDomainBytes,
-          wotsSigBytes,
+          type: "rpc_ok",
+          id: msg.id,
+          payload: { report, proofBytes, openedValsBytes, wotsPkBytes, wotsDomainBytes, wotsSigBytes },
         },
         [
           proofBytes.buffer,
@@ -145,36 +82,31 @@ self.onmessage = async (ev) => {
         ]
       );
     } else if (msg.type === "zk_sim") {
-      const sim =
-        mode === "16"
-          ? getProver16().run_zk_simulator_check(bytes, msg.endFrame, msg.batchGas, msg.totalGas)
-          : getProver20().run_zk_simulator_check(
-              bytes,
-              msg.frameCount,
-              msg.startFrame,
-              msg.endFrame,
-              msg.batchGas,
-              msg.totalGas
-            );
-      self.postMessage({
-        type: "zk_sim_result",
-        jobId: msg.jobId,
-        report: {
-          log_size: sim.log_size,
-          real_verified: sim.real_verified,
-          sim_verified: sim.sim_verified,
-          roots_distinct: sim.roots_distinct,
-          real_row_ones_ratio: sim.real_row_ones_ratio,
-          sim_row_ones_ratio: sim.sim_row_ones_ratio,
-          real_yr_ones_ratio: sim.real_yr_ones_ratio,
-          sim_yr_ones_ratio: sim.sim_yr_ones_ratio,
-          blinding_overhead_pct: sim.blinding_overhead_pct,
-          elapsed_ms: sim.elapsed_ms,
-        },
-      });
+      const sim = prover.simulate_hvzk(
+        mode,
+        bytes,
+        msg.frameCount,
+        msg.startFrame,
+        msg.endFrame,
+        msg.batchGas,
+        msg.totalGas
+      );
+      const payload = {
+        log_size: sim.log_size,
+        real_verified: sim.real_verified,
+        sim_verified: sim.sim_verified,
+        roots_distinct: sim.roots_distinct,
+        real_row_ones_ratio: sim.real_row_ones_ratio,
+        sim_row_ones_ratio: sim.sim_row_ones_ratio,
+        real_yr_ones_ratio: sim.real_yr_ones_ratio,
+        sim_yr_ones_ratio: sim.sim_yr_ones_ratio,
+        blinding_overhead_pct: sim.blinding_overhead_pct,
+        elapsed_ms: sim.elapsed_ms,
+      };
       sim.free();
+      self.postMessage({ type: "rpc_ok", id: msg.id, payload });
     }
   } catch (e) {
-    self.postMessage({ type: "error", jobId: msg.jobId, message: String(e) });
+    self.postMessage({ type: "rpc_err", id: msg.id, message: String(e) });
   }
 };
