@@ -331,6 +331,64 @@
     font-size: 10px;
   }
 
+  .console-head-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tab-btn {
+    padding: 2px 8px;
+    font-size: 11px;
+    background: #141311;
+    color: var(--muted);
+    border-top: 1px solid #35322c;
+    border-left: 1px solid #35322c;
+    border-right: 1px solid #040404;
+    border-bottom: 1px solid #040404;
+  }
+  .tab-btn.active {
+    background: #050505;
+    color: var(--amber);
+    border-top-color: var(--amber);
+  }
+
+  #readme-pane {
+    display: none;
+    background: #050505;
+    color: #c8c1b0;
+    height: 205px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  #readme-pane.visible {
+    display: block;
+  }
+  #readme-pane h3 {
+    margin: 8px 0 3px;
+    font-size: 12px;
+    color: var(--red-bright);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  #readme-pane h3:first-child {
+    margin-top: 0;
+  }
+  #readme-pane p, #readme-pane ul {
+    margin: 0 0 6px;
+  }
+  #readme-pane ul {
+    padding-left: 18px;
+  }
+  #readme-pane code {
+    color: var(--amber);
+  }
+  #readme-pane .hl-ok {
+    color: var(--green);
+  }
+
   #proof-console {
     background: #050505;
     color: #bfb8a8;
@@ -450,6 +508,7 @@
     </div>
     <div class="topbar-right">
       <span id="status-tag" class="status-tag">LOADING</span>
+      <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">GITHUB</a>
       <a href="/">LIGERITO.ROTKO.NET</a>
     </div>
   </div>
@@ -540,13 +599,34 @@
 
   <div class="console-wrap">
     <div class="console-head">
-      <span>C:\ZKDOOM&gt; VERIFIER LOG [DOOM STDOUT + 2^20 BATCH WORKER + BLAKE3 WOTS+C]</span>
+      <div class="console-head-tabs">
+        <button id="tab-log" class="tab-btn active">VERIFIER.LOG</button>
+        <button id="tab-readme" class="tab-btn">README.TXT [?]</button>
+      </div>
       <div class="console-head-right">
         <span id="hash-meta">PROG:-- WAD:--</span>
         <button id="btn-clear">CLEAR</button>
       </div>
     </div>
     <pre id="proof-console"></pre>
+    <div id="readme-pane">
+      <h3>1. EXECUTION: POLKAVM (RV64EM) -&gt; WEBASSEMBLY 1.0 MVP JIT</h3>
+      <p>Your browser downloads real 1993 id Software <code>doom.polkavm</code> (64-bit PolkaVM v0.39, 165,507 instructions) + Shareware <code>doom1.wad</code> and JIT-compiles it in ~31 ms into a pure WebAssembly 1.0 module (zero tail-calls, runs on Chrome/Firefox/iPhone Safari) at locked <span class="hl-ok">35 FPS</span> (~300 FPS uncapped) with exact cumulative gas (<code>CGAS</code>) and bit-exact SHA-256 pixel output vs the PolkaVM interpreter.</p>
+
+      <h3>2. WHAT IS PROVED (AND WHAT ISN'T YET)</h3>
+      <p>A background Web Worker commits each batch of 320x200 framebuffers + 13 PolkaVM registers + gas/cgas counters using <code>Ligerito v0.9.0</code> (binary-field PCS over <code>GF(2^32)/GF(2^128)</code>, BLAKE3 transcript) and signs each batch root with a post-quantum <code>272 B</code> BLAKE3 <code>WOTS+C</code> receipt (0 ms stutter on gameplay). Note: the browser worker proves commitments over VM output snapshots, not the full ~12M-op CPU trace per rendered frame yet; full RV64EM execution-trace proving (offline memory <code>W==R</code>, PC-continuity sumcheck, bytecode audit) lives natively in <code>crates/pvm2-prover</code>.</p>
+
+      <h3>3. MODES &amp; TRUE HVZK SIMULATOR</h3>
+      <ul>
+        <li><code>2^16 (1F MOBILE)</code>: 1 frame/proof (~88 KB, ~3 MB RAM, ~155 ms prove / 8 ms verify; iOS default).</li>
+        <li><code>2^20 (16F)</code>: 16 frames batched into 1 proof (~145 KB = 9.1 KB/frame, 22 ms verify).</li>
+        <li><code>2^20 HVZK (13F)</code> &amp; <code>2^24 HVZK (64F)</code>: Honest-Verifier Zero-Knowledge using degree-&lt;148 Novel Basis row blinding + 8-col <code>GF(2^128)</code> folding blinding (zero extra proof bytes). Click <code>ZK SIMULATOR</code> to verify a real proof vs a zero-witness simulated proof live in-browser, or <code>TAMPER TEST</code> to verify 3x 1-bit forgeries are rejected.</li>
+      </ul>
+
+      <h3>4. NATIVE BENCHMARKS &amp; SOURCE CODE</h3>
+      <p>Native Ryzen 9 7945HX (<code>cargo run --release --bin zkdoom-bench</code>, AVX-512): <code>2^20</code> (16f) <span class="hl-ok">985 proved FPS</span> (16.2 ms prove / 1.3 ms verify), <code>2^24 HVZK</code> (223f, 1.06 KB/f) <span class="hl-ok">304 proved FPS</span> (2.57 ms verify), WOTS+C <code>58 us</code> sign / <code>27 us</code> verify.</p>
+      <p>Repos: <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">github.com/rotkonetworks/zkdoom</a> &nbsp;|&nbsp; <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">github.com/rotkonetworks/ligerito</a></p>
+    </div>
   </div>
 
   <div class="spec-foot">
@@ -584,6 +664,9 @@ const bootOverlay = document.getElementById("boot-overlay");
 const bootLog = document.getElementById("boot-log");
 const statusTag = document.getElementById("status-tag");
 const consoleEl = document.getElementById("proof-console");
+const readmePane = document.getElementById("readme-pane");
+const tabLog = document.getElementById("tab-log");
+const tabReadme = document.getElementById("tab-readme");
 const hashMeta = document.getElementById("hash-meta");
 const focusHint = document.getElementById("focus-hint");
 
@@ -1168,6 +1251,17 @@ btnCopy.addEventListener("click", async () => {
 btnClear.addEventListener("click", () => {
   consoleEl.textContent = "";
 });
+
+function selectConsoleTab(which) {
+  const showReadme = which === "readme";
+  readmePane.classList.toggle("visible", showReadme);
+  consoleEl.style.display = showReadme ? "none" : "block";
+  tabLog.classList.toggle("active", !showReadme);
+  tabReadme.classList.toggle("active", showReadme);
+  btnClear.style.visibility = showReadme ? "hidden" : "visible";
+}
+tabLog.addEventListener("click", () => selectConsoleTab("log"));
+tabReadme.addEventListener("click", () => selectConsoleTab("readme"));
 
 async function fetchWithProgress(url, label) {
   const resp = await fetch(url);
