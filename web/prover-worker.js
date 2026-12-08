@@ -1,9 +1,7 @@
-// Background Web Worker running Ligerito v0.9.0 with lazy prover allocation (iOS-safe!):
-// - mode "16":      2^16 (1 frame, ~3 MB RAM, mobile/iPhone default)
-// - mode "20":      2^20 (16 frames, desktop default)
-// - mode "20_hvzk": 2^20 True HVZK (13 frames, deg-<148 RS blinding + 8-col GF(2^128) blinding)
-// - mode "24_hvzk": 2^24 True HVZK Delayed Block (64 frames, 16.7M elements)
-// + Explicit HVZK Simulator & 3-vector 1-bit Tamper Test + 272 B BLAKE3 WOTS+C.
+// Untrusted background Prover Web Worker running Ligerito v0.9.0 + 272 B BLAKE3 WOTS+C.
+// IMPORTANT: This Worker ONLY proves and signs. It NEVER verifies its own proofs!
+// It sends raw serialized `FinalizedLigeritoProof` + `WotsSignature` bytes back to the Main Thread
+// for independent cryptographic verification via `verify_batch_proof_independent`.
 
 import init, { BatchProver16, BatchProver20, BatchProver24Zk } from "./pkg/zkdoom_wasm.js";
 
@@ -27,28 +25,51 @@ function getProver24() {
   return prover24;
 }
 
-function serializeBatchReport(rep, mode) {
-  return {
-    mode,
-    batch_num: rep.batch_num,
-    start_frame: rep.start_frame,
-    end_frame: rep.end_frame,
-    frame_count: rep.frame_count,
-    verified: rep.verified,
-    wots_verified: rep.wots_verified,
-    batch_gas: rep.batch_gas,
-    total_gas: rep.total_gas,
-    audited_claims: rep.audited_claims,
-    log_size: rep.log_size,
-    proof_bytes: rep.proof_bytes,
-    prove_ms: rep.prove_ms,
-    verify_ms: rep.verify_ms,
-    wots_ms: rep.wots_ms,
-    batch_hash_hex: rep.batch_hash_hex,
-    prev_hash_hex: rep.prev_hash_hex,
-    ligerito_root_hex: rep.ligerito_root_hex,
-    wots_sig_hex: rep.wots_sig_hex,
-  };
+function proveWithMode(mode, bytes, msg) {
+  if (mode === "16") {
+    return getProver16().prove_frame(
+      bytes,
+      msg.batchNum,
+      msg.prevHashHex,
+      msg.endFrame,
+      msg.batchGas,
+      msg.totalGas
+    );
+  }
+  if (mode === "24_hvzk") {
+    return getProver24().prove_batch_zk(
+      bytes,
+      msg.batchNum,
+      msg.prevHashHex,
+      msg.frameCount,
+      msg.startFrame,
+      msg.endFrame,
+      msg.batchGas,
+      msg.totalGas
+    );
+  }
+  if (mode === "20_hvzk") {
+    return getProver20().prove_batch_zk(
+      bytes,
+      msg.batchNum,
+      msg.prevHashHex,
+      msg.frameCount,
+      msg.startFrame,
+      msg.endFrame,
+      msg.batchGas,
+      msg.totalGas
+    );
+  }
+  return getProver20().prove_batch(
+    bytes,
+    msg.batchNum,
+    msg.prevHashHex,
+    msg.frameCount,
+    msg.startFrame,
+    msg.endFrame,
+    msg.batchGas,
+    msg.totalGas
+  );
 }
 
 self.onmessage = async (ev) => {
@@ -61,79 +82,68 @@ self.onmessage = async (ev) => {
       }
       progHash = msg.programHash;
       wadHash = msg.wadHash;
-      // Lazily warm only the requested initial prover (keeps iOS RAM tiny!)
+      // Lazily warm only the requested initial prover (keeps mobile/iOS RAM tiny!)
       if (msg.initialMode === "16") getProver16();
+      else if (msg.initialMode === "24_hvzk") getProver24();
       else getProver20();
-      self.postMessage({ type: "ready" });
+      self.postMessage({ type: "ready", initialMode: msg.initialMode });
       return;
     }
 
     if (!initialized) {
-      self.postMessage({ type: "error", message: "worker not initialized" });
+      self.postMessage({ type: "error", jobId: msg.jobId, message: "worker not initialized" });
       return;
     }
 
     const bytes = new Uint8Array(msg.buffer);
     const mode = msg.mode || "20";
 
-    if (msg.type === "prove_batch") {
-      let rep;
-      if (mode === "16") {
-        rep = getProver16().prove_frame(bytes, msg.endFrame, msg.batchGas, msg.totalGas);
-      } else if (mode === "24_hvzk") {
-        rep = getProver24().prove_batch_zk(
-          bytes,
-          msg.frameCount,
-          msg.startFrame,
-          msg.endFrame,
-          msg.batchGas,
-          msg.totalGas
-        );
-      } else if (mode === "20_hvzk") {
-        rep = getProver20().prove_batch_zk(
-          bytes,
-          msg.frameCount,
-          msg.startFrame,
-          msg.endFrame,
-          msg.batchGas,
-          msg.totalGas
-        );
-      } else {
-        rep = getProver20().prove_batch(
-          bytes,
-          msg.frameCount,
-          msg.startFrame,
-          msg.endFrame,
-          msg.batchGas,
-          msg.totalGas
-        );
-      }
-      const report = serializeBatchReport(rep, mode);
-      rep.free();
-      self.postMessage({ type: "proof_result", report });
-    } else if (msg.type === "tamper_test") {
-      const tr =
-        mode === "16"
-          ? getProver16().run_tamper_test(bytes, msg.endFrame, msg.batchGas, msg.totalGas)
-          : getProver20().run_tamper_test(
-              bytes,
-              msg.frameCount,
-              msg.startFrame,
-              msg.endFrame,
-              msg.batchGas,
-              msg.totalGas
-            );
-      self.postMessage({
-        type: "tamper_result",
-        report: {
-          honest_ok: tr.honest_ok,
-          pixel_flip_rejected: tr.pixel_flip_rejected,
-          statement_flip_rejected: tr.statement_flip_rejected,
-          wots_flip_rejected: tr.wots_flip_rejected,
-          elapsed_ms: tr.elapsed_ms,
+    if (msg.type === "prove_batch" || msg.type === "prove_for_tamper") {
+      const bundle = proveWithMode(mode, bytes, msg);
+      const report = {
+        mode,
+        batch_num: bundle.batch_num,
+        start_frame: bundle.start_frame,
+        end_frame: bundle.end_frame,
+        frame_count: bundle.frame_count,
+        batch_gas: bundle.batch_gas,
+        total_gas: bundle.total_gas,
+        audited_claims: bundle.audited_claims,
+        log_size: bundle.log_size,
+        proof_bytes_len: bundle.proof_bytes_len,
+        prove_ms: bundle.prove_ms,
+        wots_ms: bundle.wots_ms,
+        batch_hash_hex: bundle.batch_hash_hex,
+        prev_hash_hex: bundle.prev_hash_hex,
+        ligerito_root_hex: bundle.ligerito_root_hex,
+        wots_sig_hex: bundle.wots_sig_hex,
+      };
+      const proofBytes = bundle.proof_bytes;
+      const openedValsBytes = bundle.opened_vals_bytes;
+      const wotsPkBytes = bundle.wots_pk_bytes;
+      const wotsDomainBytes = bundle.wots_domain_bytes;
+      const wotsSigBytes = bundle.wots_sig_bytes;
+      bundle.free();
+
+      self.postMessage(
+        {
+          type: msg.type === "prove_for_tamper" ? "tamper_bundle" : "proof_bundle",
+          jobId: msg.jobId,
+          report,
+          proofBytes,
+          openedValsBytes,
+          wotsPkBytes,
+          wotsDomainBytes,
+          wotsSigBytes,
         },
-      });
-      tr.free();
+        [
+          proofBytes.buffer,
+          openedValsBytes.buffer,
+          wotsPkBytes.buffer,
+          wotsDomainBytes.buffer,
+          wotsSigBytes.buffer,
+        ]
+      );
     } else if (msg.type === "zk_sim") {
       const sim =
         mode === "16"
@@ -148,6 +158,7 @@ self.onmessage = async (ev) => {
             );
       self.postMessage({
         type: "zk_sim_result",
+        jobId: msg.jobId,
         report: {
           log_size: sim.log_size,
           real_verified: sim.real_verified,
@@ -164,6 +175,6 @@ self.onmessage = async (ev) => {
       sim.free();
     }
   } catch (e) {
-    self.postMessage({ type: "error", message: String(e) });
+    self.postMessage({ type: "error", jobId: msg.jobId, message: String(e) });
   }
 };

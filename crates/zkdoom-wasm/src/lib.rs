@@ -1,22 +1,29 @@
 //! Browser WebAssembly module for zkDOOM:
 //! - Pure-Rust PolkaVM v0.39 -> WebAssembly 1.0 MVP JIT (`jit_compile_polkavm`, zero tail calls, iOS-safe)
-//! - `BatchProver16`: ultra-low-RAM `2^16` (1 frame, ~3 MB RAM, mobile/iOS-friendly) + HVZK simulator
-//! - `BatchProver20`: `2^20` (16 frames fast / 13 frames True HVZK) + live HVZK Simulator + Tamper Test
-//! - `BatchProver24Zk`: `2^24` Delayed Anti-Cheat True HVZK (64 frames, 16.7M elements)
-//! - `ligerito-wots`: `272 B` post-quantum BLAKE3 WOTS+C receipts.
+//! - Worker-side UNTRUSTED provers (emit raw serialized `FinalizedLigeritoProof` + `272 B` WOTS+C bytes):
+//!   - `BatchProver16`: ultra-low-RAM `2^16` (1 frame, ~3 MB RAM, mobile/iOS default)
+//!   - `BatchProver20`: `2^20` (16 frames fast / 13 frames True HVZK) + live HVZK Simulator
+//!   - `BatchProver24Zk`: `2^24` Delayed Anti-Cheat True HVZK (64 frames, 16.7M elements)
+//! - Main-thread INDEPENDENT cryptographic verifier (`verify_batch_proof_independent`):
+//!   - Zero access to `ProverConfig`, `poly`, or `secret_witness`.
+//!   - Deserializes raw `FinalizedLigeritoProof` bytes, independently recomputes `batch_hash` and
+//!     Fiat-Shamir statement from the Main Thread's own rendered DOOM frames, verifies Ligerito PCS
+//!     + post-commit pixel openings (or HVZK public claims) + `272 B` BLAKE3 WOTS+C signature.
 
 use std::marker::PhantomData;
 
 use ligerito::eval_proof::EvalClaim;
 use ligerito::{
-    FiatShamir, ProverConfig, Transcript, VerifierConfig, ZkLayout, hardcoded_config_16,
-    hardcoded_config_16_verifier, hardcoded_config_20, hardcoded_config_20_verifier,
-    hardcoded_config_24, hardcoded_config_24_verifier, prove_with_post_commit_claims,
-    prove_zk_with_evaluations, simulate_zk_with_evaluations, verify_with_post_commit_claims,
-    verify_zk_with_evaluations,
+    FiatShamir, FinalizedLigeritoProof, ProverConfig, Transcript, VerifierConfig, ZkLayout,
+    hardcoded_config_16, hardcoded_config_16_verifier, hardcoded_config_20,
+    hardcoded_config_20_verifier, hardcoded_config_24, hardcoded_config_24_verifier,
+    prove_with_post_commit_claims, prove_zk_with_evaluations, simulate_zk_with_evaluations,
+    verify_with_post_commit_claims, verify_zk_with_evaluations,
 };
 use ligerito_binary_fields::{BinaryElem32, BinaryElem128, BinaryFieldElement};
-use ligerito_wots::{Domain, SIGNATURE_BYTES, WotsKeyPair, verify_one};
+use ligerito_wots::{
+    Domain, SIGNATURE_BYTES, WotsKeyPair, WotsPublicKey, WotsSignature, verify_one,
+};
 use wasm_bindgen::prelude::*;
 
 const HEADER_OFFSET: usize = 64_000;
@@ -69,6 +76,59 @@ fn parse_hex_32(hex_str: &str) -> [u8; 32] {
     out
 }
 
+fn encode_u32_elems(vals: &[BinaryElem32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(vals.len() * 4);
+    for v in vals {
+        out.extend_from_slice(&v.poly().value().to_le_bytes());
+    }
+    out
+}
+
+fn decode_u32_elems(bytes: &[u8]) -> Option<Vec<BinaryElem32>> {
+    if bytes.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4);
+    for chunk in bytes.chunks_exact(4) {
+        out.push(BinaryElem32::from(u32::from_le_bytes([
+            chunk[0], chunk[1], chunk[2], chunk[3],
+        ])));
+    }
+    Some(out)
+}
+
+fn encode_domain(d: &Domain) -> Vec<u8> {
+    let mut out = Vec::with_capacity(24);
+    out.extend_from_slice(&d.entity_id);
+    out.extend_from_slice(&d.slot.to_le_bytes());
+    out
+}
+
+fn decode_domain(bytes: &[u8]) -> Option<Domain> {
+    if bytes.len() != 24 {
+        return None;
+    }
+    let mut entity = [0u8; 16];
+    entity.copy_from_slice(&bytes[..16]);
+    let slot = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+    Some(Domain::new(entity, slot))
+}
+
+#[inline]
+fn packed_word_at(packed_bytes: &[u8], word_idx: usize) -> BinaryElem32 {
+    let off = word_idx * 4;
+    if off + 4 <= packed_bytes.len() {
+        BinaryElem32::from(u32::from_le_bytes([
+            packed_bytes[off],
+            packed_bytes[off + 1],
+            packed_bytes[off + 2],
+            packed_bytes[off + 3],
+        ]))
+    } else {
+        BinaryElem32::zero()
+    }
+}
+
 /// Compile a 64-bit PolkaVM v0.39 program blob (`doom.polkavm`) into a 100% WebAssembly 1.0 MVP
 /// binary (no tail-call proposal required — works on all iPhones, Safari, Firefox, and Chrome).
 #[wasm_bindgen]
@@ -83,32 +143,36 @@ pub fn blake3_hex(label: &str, data: &[u8]) -> String {
     hex_bytes(&blake3_hash(label.as_bytes(), data))
 }
 
-/// Proof & verification report returned by `BatchProver16`, `BatchProver20`, and `BatchProver24Zk`.
+/// Raw serialized proof bundle emitted by the Worker prover (`BatchProver16` / `20` / `24Zk`).
+/// Note: The prover NEVER verifies its own proof — it sends these raw bytes to the Main Thread
+/// for independent cryptographic verification via `verify_batch_proof_independent`.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
-pub struct BatchProofReport {
+pub struct BatchProofBundle {
     pub batch_num: u32,
     pub start_frame: u32,
     pub end_frame: u32,
     pub frame_count: u32,
-    pub verified: bool,
-    pub wots_verified: bool,
     pub batch_gas: f64,
     pub total_gas: f64,
     pub audited_claims: u32,
     pub log_size: u32,
-    pub proof_bytes: u32,
+    pub proof_bytes_len: u32,
     pub prove_ms: f64,
-    pub verify_ms: f64,
     pub wots_ms: f64,
     batch_hash_hex: String,
     prev_hash_hex: String,
     ligerito_root_hex: String,
     wots_sig_hex: String,
+    proof_bytes: Vec<u8>,
+    opened_vals_bytes: Vec<u8>,
+    wots_pk_bytes: Vec<u8>,
+    wots_domain_bytes: Vec<u8>,
+    wots_sig_bytes: Vec<u8>,
 }
 
 #[wasm_bindgen]
-impl BatchProofReport {
+impl BatchProofBundle {
     #[wasm_bindgen(getter)]
     pub fn batch_hash_hex(&self) -> String { self.batch_hash_hex.clone() }
     #[wasm_bindgen(getter)]
@@ -117,17 +181,42 @@ impl BatchProofReport {
     pub fn ligerito_root_hex(&self) -> String { self.ligerito_root_hex.clone() }
     #[wasm_bindgen(getter)]
     pub fn wots_sig_hex(&self) -> String { self.wots_sig_hex.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn proof_bytes(&self) -> Vec<u8> { self.proof_bytes.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn opened_vals_bytes(&self) -> Vec<u8> { self.opened_vals_bytes.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn wots_pk_bytes(&self) -> Vec<u8> { self.wots_pk_bytes.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn wots_domain_bytes(&self) -> Vec<u8> { self.wots_domain_bytes.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn wots_sig_bytes(&self) -> Vec<u8> { self.wots_sig_bytes.clone() }
 }
 
-/// Adversarial tamper test report (3 live 1-bit forgery attacks in WASM).
+/// Result of standalone Main-Thread cryptographic verification (`verify_batch_proof_independent`).
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
-pub struct DoomTamperReport {
-    pub honest_ok: bool,
-    pub pixel_flip_rejected: bool,
-    pub statement_flip_rejected: bool,
-    pub wots_flip_rejected: bool,
-    pub elapsed_ms: f64,
+pub struct IndependentVerifyReport {
+    pub ok: bool,
+    pub ligerito_ok: bool,
+    pub wots_ok: bool,
+    pub frame_match_ok: bool,
+    pub audited_claims: u32,
+    pub matched_claims: u32,
+    pub verify_ms: f64,
+    batch_hash_hex: String,
+    ligerito_root_hex: String,
+    error_msg: String,
+}
+
+#[wasm_bindgen]
+impl IndependentVerifyReport {
+    #[wasm_bindgen(getter)]
+    pub fn batch_hash_hex(&self) -> String { self.batch_hash_hex.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn ligerito_root_hex(&self) -> String { self.ligerito_root_hex.clone() }
+    #[wasm_bindgen(getter)]
+    pub fn error_msg(&self) -> String { self.error_msg.clone() }
 }
 
 /// Live HVZK Simulator check report comparing a REAL proof (with private DOOM witness) against
@@ -241,7 +330,7 @@ fn select_post_commit_20(frame_count: usize, fs: &mut FiatShamir) -> Vec<usize> 
 }
 
 fn proof_bit_balance(
-    p: &ligerito::FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
+    p: &FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
 ) -> (f64, f64) {
     let row_ones: u64 = p
         .initial_ligero_proof
@@ -261,6 +350,300 @@ fn proof_bit_balance(
         .sum();
     let yr_bits = (p.final_ligero_proof.yr.len() * 128) as f64;
     (row_ones as f64 / row_bits, yr_ones as f64 / yr_bits)
+}
+
+/// Standalone, zero-trust Main-Thread cryptographic verifier.
+///
+/// Has ZERO access to `ProverConfig`, `poly`, or `secret_witness`:
+/// 1. Deserializes the raw `FinalizedLigeritoProof` bytes emitted by the Worker.
+/// 2. Independently hashes `expected_packed_bytes` (the Main Thread's own rendered DOOM frames)
+///    and rebuilds the 160-byte Fiat-Shamir statement from scratch.
+/// 3. Runs full Ligerito verification (`verify_with_post_commit_claims` for `16`/`20`,
+///    `verify_zk_with_evaluations` for `20_hvzk`/`24_hvzk`).
+/// 4. For `16`/`20`, checks every opened post-commit `(index, value)` directly against the
+///    Main Thread's rendered frame pixels & register headers.
+/// 5. Verifies the `272 B` BLAKE3 WOTS+C signature over `batch_hash || ligerito_root`.
+#[wasm_bindgen]
+pub fn verify_batch_proof_independent(
+    mode: &str,
+    program_hash_hex: &str,
+    wad_hash_hex: &str,
+    batch_num: u32,
+    start_frame: u32,
+    end_frame: u32,
+    frame_count: u32,
+    batch_gas: f64,
+    total_gas: f64,
+    prev_hash_hex: &str,
+    expected_packed_bytes: &[u8],
+    proof_bytes: &[u8],
+    opened_vals_bytes: &[u8],
+    wots_pk_bytes: &[u8],
+    wots_domain_bytes: &[u8],
+    wots_sig_bytes: &[u8],
+) -> IndependentVerifyReport {
+    let t0 = now_ms();
+    let fail = |msg: &str, bh: &str, rt: &str| IndependentVerifyReport {
+        ok: false,
+        ligerito_ok: false,
+        wots_ok: false,
+        frame_match_ok: false,
+        audited_claims: 0,
+        matched_claims: 0,
+        verify_ms: now_ms() - t0,
+        batch_hash_hex: bh.to_string(),
+        ligerito_root_hex: rt.to_string(),
+        error_msg: msg.to_string(),
+    };
+
+    let prog_hash = parse_hex_32(program_hash_hex);
+    let wad_hash = parse_hex_32(wad_hash_hex);
+    let prev_hash = parse_hex_32(prev_hash_hex);
+    let batch_gas_u64 = batch_gas.max(0.0) as u64;
+    let total_gas_u64 = total_gas.max(0.0) as u64;
+
+    let proof: FinalizedLigeritoProof<BinaryElem32, BinaryElem128> =
+        match postcard::from_bytes(proof_bytes) {
+            Ok(p) => p,
+            Err(_) => return fail("proof deserialization failed", "", ""),
+        };
+
+    let Some(ligerito_root) = proof.initial_ligero_cm.root.root else {
+        return fail("missing ligerito merkle root", "", "");
+    };
+    let root_hex = hex_bytes(&ligerito_root);
+
+    let (batch_hash, ligerito_ok, frame_match_ok, audited_claims, matched_claims) = match mode {
+        "16" => {
+            let active = expected_packed_bytes.len().min(SLOT_ELEMS * 4);
+            let bh = blake3_hash(b"zkdoom-frame16", &expected_packed_bytes[..active]);
+            let stmt = build_batch_statement(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                1,
+                batch_gas_u64,
+                total_gas_u64,
+                &prev_hash,
+                &bh,
+            );
+            let Some(opened_vals) = decode_u32_elems(opened_vals_bytes) else {
+                return fail("invalid opened_vals length", &hex_bytes(&bh), &root_hex);
+            };
+            let vcfg = hardcoded_config_16_verifier();
+            let mut vfs = FiatShamir::new_blake3();
+            vfs.absorb_bytes(b"zkdoom-frame16-v1", &stmt);
+            match verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
+                &vcfg,
+                &proof,
+                &opened_vals,
+                vfs,
+                select_post_commit_16,
+            ) {
+                Ok(Some(vclaims)) => {
+                    let mut matched = 0u32;
+                    for c in &vclaims {
+                        if c.index < SLOT_ELEMS
+                            && c.value == packed_word_at(expected_packed_bytes, c.index)
+                        {
+                            matched += 1;
+                        }
+                    }
+                    let total = vclaims.len() as u32;
+                    let f_ok = total > 0 && matched == total && vclaims.len() == opened_vals.len();
+                    (bh, true, f_ok, total, matched)
+                }
+                _ => (bh, false, false, opened_vals.len() as u32, 0),
+            }
+        }
+        "20" => {
+            let active = ((frame_count as usize).clamp(1, BATCH20_SLOTS) * SLOT_ELEMS * 4)
+                .min(expected_packed_bytes.len());
+            let bh = blake3_hash(b"zkdoom-batch20", &expected_packed_bytes[..active]);
+            let stmt = build_batch_statement(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                frame_count,
+                batch_gas_u64,
+                total_gas_u64,
+                &prev_hash,
+                &bh,
+            );
+            let Some(opened_vals) = decode_u32_elems(opened_vals_bytes) else {
+                return fail("invalid opened_vals length", &hex_bytes(&bh), &root_hex);
+            };
+            let vcfg = hardcoded_config_20_verifier();
+            let mut vfs = FiatShamir::new_blake3();
+            vfs.absorb_bytes(b"zkdoom-batch20-stmt-v1", &stmt);
+            match verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
+                &vcfg,
+                &proof,
+                &opened_vals,
+                vfs,
+                |tr| select_post_commit_20(frame_count as usize, tr),
+            ) {
+                Ok(Some(vclaims)) => {
+                    let mut matched = 0u32;
+                    for c in &vclaims {
+                        if c.index < BATCH20_ELEMS
+                            && c.value == packed_word_at(expected_packed_bytes, c.index)
+                        {
+                            matched += 1;
+                        }
+                    }
+                    let total = vclaims.len() as u32;
+                    let f_ok = total > 0 && matched == total && vclaims.len() == opened_vals.len();
+                    (bh, true, f_ok, total, matched)
+                }
+                _ => (bh, false, false, opened_vals.len() as u32, 0),
+            }
+        }
+        "20_hvzk" => {
+            let vcfg = hardcoded_config_20_verifier();
+            let Ok(layout) = ZkLayout::for_config(&vcfg, 1) else {
+                return fail("zk20 layout error", "", &root_hex);
+            };
+            let active_words = (expected_packed_bytes.len() / 4).min(layout.private_capacity());
+            let bh = blake3_hash(
+                b"zkdoom-batch20-hvzk",
+                &expected_packed_bytes[..active_words * 4],
+            );
+            let stmt = build_batch_statement(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                frame_count,
+                batch_gas_u64,
+                total_gas_u64,
+                &prev_hash,
+                &bh,
+            );
+            let pub_words = build_zk_public_words(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                frame_count,
+                batch_gas_u64,
+                total_gas_u64,
+                &bh,
+            );
+            let claims: Vec<EvalClaim<BinaryElem32>> = pub_words
+                .iter()
+                .enumerate()
+                .map(|(slot, &val)| EvalClaim {
+                    index: layout.public_index(slot),
+                    value: val,
+                })
+                .collect();
+            let mut vfs = FiatShamir::new_blake3();
+            vfs.absorb_bytes(b"zkdoom-batch20-hvzk-v1", &stmt);
+            let ok = verify_zk_with_evaluations(&vcfg, &layout, &proof, &claims, vfs)
+                .unwrap_or(false);
+            let n = claims.len() as u32;
+            (bh, ok, ok, n, if ok { n } else { 0 })
+        }
+        "24_hvzk" => {
+            let vcfg = hardcoded_config_24_verifier();
+            let Ok(layout) = ZkLayout::for_config(&vcfg, 1) else {
+                return fail("zk24 layout error", "", &root_hex);
+            };
+            let active_words = (expected_packed_bytes.len() / 4).min(layout.private_capacity());
+            let bh = blake3_hash(
+                b"zkdoom-batch24-hvzk",
+                &expected_packed_bytes[..active_words * 4],
+            );
+            let stmt = build_batch_statement(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                frame_count,
+                batch_gas_u64,
+                total_gas_u64,
+                &prev_hash,
+                &bh,
+            );
+            let pub_words = build_zk_public_words(
+                &prog_hash,
+                &wad_hash,
+                batch_num,
+                start_frame,
+                end_frame,
+                frame_count,
+                batch_gas_u64,
+                total_gas_u64,
+                &bh,
+            );
+            let claims: Vec<EvalClaim<BinaryElem32>> = pub_words
+                .iter()
+                .enumerate()
+                .map(|(slot, &val)| EvalClaim {
+                    index: layout.public_index(slot),
+                    value: val,
+                })
+                .collect();
+            let mut vfs = FiatShamir::new_blake3();
+            vfs.absorb_bytes(b"zkdoom-batch24-hvzk-v1", &stmt);
+            let ok = verify_zk_with_evaluations(&vcfg, &layout, &proof, &claims, vfs)
+                .unwrap_or(false);
+            let n = claims.len() as u32;
+            (bh, ok, ok, n, if ok { n } else { 0 })
+        }
+        _ => return fail("unknown mode", "", &root_hex),
+    };
+
+    let wots_ok = if wots_pk_bytes.len() == 16 && wots_sig_bytes.len() == SIGNATURE_BYTES {
+        if let Some(domain) = decode_domain(wots_domain_bytes) {
+            let mut pk_arr = [0u8; 16];
+            pk_arr.copy_from_slice(wots_pk_bytes);
+            let mut sig_arr = [0u8; SIGNATURE_BYTES];
+            sig_arr.copy_from_slice(wots_sig_bytes);
+            let pk = WotsPublicKey(pk_arr);
+            let sig = WotsSignature::from_bytes(&sig_arr);
+            let mut wots_msg = Vec::with_capacity(64);
+            wots_msg.extend_from_slice(&batch_hash);
+            wots_msg.extend_from_slice(&ligerito_root);
+            verify_one(&pk, &domain, &wots_msg, &sig)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    let ok = ligerito_ok && wots_ok && frame_match_ok;
+    let error_msg = if ok {
+        String::new()
+    } else if !ligerito_ok {
+        "Ligerito PCS verification failed".to_string()
+    } else if !frame_match_ok {
+        "Opened claims mismatched rendered DOOM frames".to_string()
+    } else {
+        "BLAKE3 WOTS+C 272B signature invalid".to_string()
+    };
+
+    IndependentVerifyReport {
+        ok,
+        ligerito_ok,
+        wots_ok,
+        frame_match_ok,
+        audited_claims,
+        matched_claims,
+        verify_ms: now_ms() - t0,
+        batch_hash_hex: hex_bytes(&batch_hash),
+        ligerito_root_hex: root_hex,
+        error_msg,
+    }
 }
 
 fn run_hvzk_sim_check_impl(
@@ -362,15 +745,12 @@ fn run_hvzk_sim_check_impl(
     })
 }
 
-/// Ultra-low-RAM `2^16` (1 frame) Prover + HVZK Simulator + Tamper Test — designed for
-/// iPhones / mobile browsers (~3 MB RAM, ~140 ms prove, ~7 ms verify, zero iOS Jetsam OOM).
+/// Ultra-low-RAM `2^16` (1 frame) Prover + HVZK Simulator — designed for iPhones / mobile browsers.
 #[wasm_bindgen]
 pub struct BatchProver16 {
     prover_cfg_16: ProverConfig<BinaryElem32, BinaryElem128>,
     program_hash: [u8; 32],
     wad_hash: [u8; 32],
-    prev_batch_hash: [u8; 32],
-    batch_num: u32,
     wots_seed: [u8; 32],
     wots_slot: u64,
 }
@@ -386,8 +766,6 @@ impl BatchProver16 {
             ),
             program_hash: parse_hex_32(program_hash_hex),
             wad_hash: parse_hex_32(wad_hash_hex),
-            prev_batch_hash: [0u8; 32],
-            batch_num: 0,
             wots_seed: [0x66u8; 32],
             wots_slot: 0,
         }
@@ -396,15 +774,16 @@ impl BatchProver16 {
     pub fn prove_frame(
         &mut self,
         packed_bytes: &[u8],
+        batch_num: u32,
+        prev_hash_hex: &str,
         frame_num: u32,
         frame_gas: f64,
         total_gas: f64,
-    ) -> Result<BatchProofReport, JsValue> {
+    ) -> Result<BatchProofBundle, JsValue> {
         let poly = unpack_poly(packed_bytes, SLOT_ELEMS);
-        let batch_num = self.batch_num + 1;
         let active = packed_bytes.len().min(SLOT_ELEMS * 4);
         let batch_hash = blake3_hash(b"zkdoom-frame16", &packed_bytes[..active]);
-        let prev_hash = self.prev_batch_hash;
+        let prev_hash = parse_hex_32(prev_hash_hex);
         let stmt_bytes = build_batch_statement(
             &self.program_hash,
             &self.wad_hash,
@@ -427,10 +806,13 @@ impl BatchProver16 {
         let prove_ms = now_ms() - t_prove;
 
         let opened_vals: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
+        let opened_vals_bytes = encode_u32_elems(&opened_vals);
         let ligerito_root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
+        let proof_bytes = postcard::to_allocvec(&proof)
+            .map_err(|e| JsValue::from_str(&format!("ligerito16 serialize: {e:?}")))?;
 
         let t_wots = now_ms();
-        let slot = self.wots_slot;
+        let slot = (batch_num as u64) << 16 | (self.wots_slot & 0xffff);
         self.wots_slot += 1;
         let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xD1u8; 16], slot));
         let mut wots_msg = Vec::with_capacity(64);
@@ -438,119 +820,31 @@ impl BatchProver16 {
         wots_msg.extend_from_slice(&ligerito_root);
         let wots_sig = kp.sign(&wots_msg);
         let wots_ms = now_ms() - t_wots;
+        let sig_bytes = wots_sig.to_bytes();
 
-        let t_ver = now_ms();
-        let vcfg = hardcoded_config_16_verifier();
-        let mut vfs = FiatShamir::new_blake3();
-        vfs.absorb_bytes(b"zkdoom-frame16-v1", &stmt_bytes);
-        let mut verified = false;
-        if let Ok(Some(vclaims)) = verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
-            &vcfg,
-            &proof,
-            &opened_vals,
-            vfs,
-            select_post_commit_16,
-        ) {
-            verified = vclaims.len() == opened_vals.len()
-                && vclaims.iter().all(|c| c.index < SLOT_ELEMS && c.value == poly[c.index]);
-        }
-        let wots_verified = verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        let verify_ms = now_ms() - t_ver;
+        let total_wire_len = (proof_bytes.len() + opened_vals_bytes.len() + SIGNATURE_BYTES) as u32;
 
-        self.batch_num = batch_num;
-        self.prev_batch_hash = batch_hash;
-
-        Ok(BatchProofReport {
+        Ok(BatchProofBundle {
             batch_num,
             start_frame: frame_num,
             end_frame: frame_num,
             frame_count: 1,
-            verified,
-            wots_verified,
             batch_gas: frame_gas,
             total_gas,
             audited_claims: opened_vals.len() as u32,
             log_size: 16,
-            proof_bytes: (proof.size_of() + opened_vals.len() * 4 + SIGNATURE_BYTES) as u32,
+            proof_bytes_len: total_wire_len,
             prove_ms,
-            verify_ms,
             wots_ms,
             batch_hash_hex: hex_bytes(&batch_hash),
             prev_hash_hex: hex_bytes(&prev_hash),
             ligerito_root_hex: hex_bytes(&ligerito_root),
-            wots_sig_hex: hex_bytes(&wots_sig.to_bytes()[..32]),
-        })
-    }
-
-    pub fn run_tamper_test(
-        &self,
-        packed_bytes: &[u8],
-        frame_num: u32,
-        frame_gas: f64,
-        total_gas: f64,
-    ) -> Result<DoomTamperReport, JsValue> {
-        let t0 = now_ms();
-        let poly = unpack_poly(packed_bytes, SLOT_ELEMS);
-        let active = packed_bytes.len().min(SLOT_ELEMS * 4);
-        let batch_hash = blake3_hash(b"zkdoom-frame16", &packed_bytes[..active]);
-        let stmt_bytes = build_batch_statement(
-            &self.program_hash,
-            &self.wad_hash,
-            self.batch_num,
-            frame_num,
-            frame_num,
-            1,
-            frame_gas.max(0.0) as u64,
-            total_gas.max(0.0) as u64,
-            &self.prev_batch_hash,
-            &batch_hash,
-        );
-        let mut fs = FiatShamir::new_blake3();
-        fs.absorb_bytes(b"zkdoom-frame16-v1", &stmt_bytes);
-        let (proof, claims) =
-            prove_with_post_commit_claims(&self.prover_cfg_16, &poly, fs, select_post_commit_16)
-                .map_err(|e| JsValue::from_str(&format!("tamper16 prove: {e:?}")))?;
-        let mut opened: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
-        let root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
-        let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xFDu8; 16], self.wots_slot));
-        let mut wots_msg = Vec::with_capacity(64);
-        wots_msg.extend_from_slice(&batch_hash);
-        wots_msg.extend_from_slice(&root);
-        let wots_sig = kp.sign(&wots_msg);
-
-        let vcfg = hardcoded_config_16_verifier();
-        let check = |vals: &[BinaryElem32], stmt: &[u8]| -> bool {
-            let mut vfs = FiatShamir::new_blake3();
-            vfs.absorb_bytes(b"zkdoom-frame16-v1", stmt);
-            verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
-                &vcfg,
-                &proof,
-                vals,
-                vfs,
-                select_post_commit_16,
-            )
-            .ok()
-            .flatten()
-            .is_some()
-        };
-
-        let honest_ok = check(&opened, &stmt_bytes) && verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        opened[8] = opened[8].add(&BinaryElem32::one());
-        let pixel_flip_rejected = !check(&opened, &stmt_bytes);
-        opened[8] = opened[8].add(&BinaryElem32::one());
-        let mut bad_stmt = stmt_bytes.clone();
-        bad_stmt[0] ^= 1;
-        let statement_flip_rejected = !check(&opened, &bad_stmt);
-        let mut bad_msg = wots_msg.clone();
-        bad_msg[0] ^= 1;
-        let wots_flip_rejected = !verify_one(&kp.pk, &kp.domain, &bad_msg, &wots_sig);
-
-        Ok(DoomTamperReport {
-            honest_ok,
-            pixel_flip_rejected,
-            statement_flip_rejected,
-            wots_flip_rejected,
-            elapsed_ms: now_ms() - t0,
+            wots_sig_hex: hex_bytes(&sig_bytes[..32]),
+            proof_bytes,
+            opened_vals_bytes,
+            wots_pk_bytes: kp.pk.0.to_vec(),
+            wots_domain_bytes: encode_domain(&kp.domain),
+            wots_sig_bytes: sig_bytes.to_vec(),
         })
     }
 
@@ -561,7 +855,6 @@ impl BatchProver16 {
         frame_gas: f64,
         total_gas: f64,
     ) -> Result<ZkSimReport, JsValue> {
-        // At 2^16, data_cols = 8, so 3 public rows = 24 public slots.
         run_hvzk_sim_check_impl(
             &self.prover_cfg_16,
             &hardcoded_config_16_verifier(),
@@ -585,8 +878,6 @@ pub struct BatchProver20 {
     prover_cfg_20: ProverConfig<BinaryElem32, BinaryElem128>,
     program_hash: [u8; 32],
     wad_hash: [u8; 32],
-    prev_batch_hash: [u8; 32],
-    batch_num: u32,
     wots_seed: [u8; 32],
     wots_slot: u64,
 }
@@ -602,8 +893,6 @@ impl BatchProver20 {
             ),
             program_hash: parse_hex_32(program_hash_hex),
             wad_hash: parse_hex_32(wad_hash_hex),
-            prev_batch_hash: [0u8; 32],
-            batch_num: 0,
             wots_seed: [0x99u8; 32],
             wots_slot: 0,
         }
@@ -612,17 +901,19 @@ impl BatchProver20 {
     pub fn prove_batch(
         &mut self,
         packed_bytes: &[u8],
+        batch_num: u32,
+        prev_hash_hex: &str,
         frame_count: u32,
         start_frame: u32,
         end_frame: u32,
         batch_gas: f64,
         total_gas: f64,
-    ) -> Result<BatchProofReport, JsValue> {
+    ) -> Result<BatchProofBundle, JsValue> {
         let poly = unpack_poly(packed_bytes, BATCH20_ELEMS);
-        let batch_num = self.batch_num + 1;
-        let active = ((frame_count as usize).clamp(1, BATCH20_SLOTS) * SLOT_ELEMS * 4).min(packed_bytes.len());
+        let active =
+            ((frame_count as usize).clamp(1, BATCH20_SLOTS) * SLOT_ELEMS * 4).min(packed_bytes.len());
         let batch_hash = blake3_hash(b"zkdoom-batch20", &packed_bytes[..active]);
-        let prev_hash = self.prev_batch_hash;
+        let prev_hash = parse_hex_32(prev_hash_hex);
         let stmt_bytes = build_batch_statement(
             &self.program_hash,
             &self.wad_hash,
@@ -647,10 +938,13 @@ impl BatchProver20 {
         let prove_ms = now_ms() - t_prove;
 
         let opened_vals: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
+        let opened_vals_bytes = encode_u32_elems(&opened_vals);
         let ligerito_root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
+        let proof_bytes = postcard::to_allocvec(&proof)
+            .map_err(|e| JsValue::from_str(&format!("ligerito20 serialize: {e:?}")))?;
 
         let t_wots = now_ms();
-        let slot = self.wots_slot;
+        let slot = (batch_num as u64) << 16 | (self.wots_slot & 0xffff);
         self.wots_slot += 1;
         let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xD2u8; 16], slot));
         let mut wots_msg = Vec::with_capacity(64);
@@ -658,59 +952,45 @@ impl BatchProver20 {
         wots_msg.extend_from_slice(&ligerito_root);
         let wots_sig = kp.sign(&wots_msg);
         let wots_ms = now_ms() - t_wots;
+        let sig_bytes = wots_sig.to_bytes();
 
-        let t_ver = now_ms();
-        let vcfg = hardcoded_config_20_verifier();
-        let mut vfs = FiatShamir::new_blake3();
-        vfs.absorb_bytes(b"zkdoom-batch20-stmt-v1", &stmt_bytes);
-        let mut verified = false;
-        if let Ok(Some(vclaims)) = verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
-            &vcfg,
-            &proof,
-            &opened_vals,
-            vfs,
-            |tr| select_post_commit_20(frame_count as usize, tr),
-        ) {
-            verified = vclaims.len() == opened_vals.len()
-                && vclaims.iter().all(|c| c.index < BATCH20_ELEMS && c.value == poly[c.index]);
-        }
-        let wots_verified = verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        let verify_ms = now_ms() - t_ver;
+        let total_wire_len = (proof_bytes.len() + opened_vals_bytes.len() + SIGNATURE_BYTES) as u32;
 
-        self.batch_num = batch_num;
-        self.prev_batch_hash = batch_hash;
-
-        Ok(BatchProofReport {
+        Ok(BatchProofBundle {
             batch_num,
             start_frame,
             end_frame,
             frame_count,
-            verified,
-            wots_verified,
             batch_gas,
             total_gas,
             audited_claims: opened_vals.len() as u32,
             log_size: 20,
-            proof_bytes: (proof.size_of() + opened_vals.len() * 4 + SIGNATURE_BYTES) as u32,
+            proof_bytes_len: total_wire_len,
             prove_ms,
-            verify_ms,
             wots_ms,
             batch_hash_hex: hex_bytes(&batch_hash),
             prev_hash_hex: hex_bytes(&prev_hash),
             ligerito_root_hex: hex_bytes(&ligerito_root),
-            wots_sig_hex: hex_bytes(&wots_sig.to_bytes()[..32]),
+            wots_sig_hex: hex_bytes(&sig_bytes[..32]),
+            proof_bytes,
+            opened_vals_bytes,
+            wots_pk_bytes: kp.pk.0.to_vec(),
+            wots_domain_bytes: encode_domain(&kp.domain),
+            wots_sig_bytes: sig_bytes.to_vec(),
         })
     }
 
     pub fn prove_batch_zk(
         &mut self,
         packed_bytes: &[u8],
+        batch_num: u32,
+        prev_hash_hex: &str,
         frame_count: u32,
         start_frame: u32,
         end_frame: u32,
         batch_gas: f64,
         total_gas: f64,
-    ) -> Result<BatchProofReport, JsValue> {
+    ) -> Result<BatchProofBundle, JsValue> {
         let vcfg = hardcoded_config_20_verifier();
         let layout = ZkLayout::for_config(&vcfg, 1)
             .map_err(|e| JsValue::from_str(&format!("zk20 layout: {e:?}")))?;
@@ -720,9 +1000,8 @@ impl BatchProver20 {
             let b = &packed_bytes[i * 4..i * 4 + 4];
             secret_witness.push(BinaryElem32::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         }
-        let batch_num = self.batch_num + 1;
         let batch_hash = blake3_hash(b"zkdoom-batch20-hvzk", &packed_bytes[..active_words * 4]);
-        let prev_hash = self.prev_batch_hash;
+        let prev_hash = parse_hex_32(prev_hash_hex);
         let stmt_bytes = build_batch_statement(
             &self.program_hash,
             &self.wad_hash,
@@ -772,9 +1051,11 @@ impl BatchProver20 {
         let prove_ms = now_ms() - t_prove;
 
         let ligerito_root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
+        let proof_bytes = postcard::to_allocvec(&proof)
+            .map_err(|e| JsValue::from_str(&format!("ligerito20 hvzk serialize: {e:?}")))?;
 
         let t_wots = now_ms();
-        let slot = self.wots_slot;
+        let slot = (batch_num as u64) << 16 | (self.wots_slot & 0xffff);
         self.wots_slot += 1;
         let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xD3u8; 16], slot));
         let mut wots_msg = Vec::with_capacity(64);
@@ -782,113 +1063,31 @@ impl BatchProver20 {
         wots_msg.extend_from_slice(&ligerito_root);
         let wots_sig = kp.sign(&wots_msg);
         let wots_ms = now_ms() - t_wots;
+        let sig_bytes = wots_sig.to_bytes();
 
-        let t_ver = now_ms();
-        let mut vfs = FiatShamir::new_blake3();
-        vfs.absorb_bytes(b"zkdoom-batch20-hvzk-v1", &stmt_bytes);
-        let verified =
-            verify_zk_with_evaluations(&vcfg, &layout, &proof, &claims, vfs).unwrap_or(false);
-        let wots_verified = verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        let verify_ms = now_ms() - t_ver;
+        let total_wire_len = (proof_bytes.len() + claims.len() * 4 + SIGNATURE_BYTES) as u32;
 
-        self.batch_num = batch_num;
-        self.prev_batch_hash = batch_hash;
-
-        Ok(BatchProofReport {
+        Ok(BatchProofBundle {
             batch_num,
             start_frame,
             end_frame,
             frame_count,
-            verified,
-            wots_verified,
             batch_gas,
             total_gas,
             audited_claims: claims.len() as u32,
             log_size: 20,
-            proof_bytes: (proof.size_of() + claims.len() * 4 + SIGNATURE_BYTES) as u32,
+            proof_bytes_len: total_wire_len,
             prove_ms,
-            verify_ms,
             wots_ms,
             batch_hash_hex: hex_bytes(&batch_hash),
             prev_hash_hex: hex_bytes(&prev_hash),
             ligerito_root_hex: hex_bytes(&ligerito_root),
-            wots_sig_hex: hex_bytes(&wots_sig.to_bytes()[..32]),
-        })
-    }
-
-    pub fn run_tamper_test(
-        &self,
-        packed_bytes: &[u8],
-        frame_count: u32,
-        start_frame: u32,
-        end_frame: u32,
-        batch_gas: f64,
-        total_gas: f64,
-    ) -> Result<DoomTamperReport, JsValue> {
-        let t0 = now_ms();
-        let poly = unpack_poly(packed_bytes, BATCH20_ELEMS);
-        let active = ((frame_count as usize).clamp(1, BATCH20_SLOTS) * SLOT_ELEMS * 4).min(packed_bytes.len());
-        let batch_hash = blake3_hash(b"zkdoom-batch20", &packed_bytes[..active]);
-        let stmt_bytes = build_batch_statement(
-            &self.program_hash,
-            &self.wad_hash,
-            self.batch_num,
-            start_frame,
-            end_frame,
-            frame_count,
-            batch_gas.max(0.0) as u64,
-            total_gas.max(0.0) as u64,
-            &self.prev_batch_hash,
-            &batch_hash,
-        );
-        let mut fs = FiatShamir::new_blake3();
-        fs.absorb_bytes(b"zkdoom-batch20-stmt-v1", &stmt_bytes);
-        let (proof, claims) =
-            prove_with_post_commit_claims(&self.prover_cfg_20, &poly, fs, |tr| {
-                select_post_commit_20(frame_count as usize, tr)
-            })
-            .map_err(|e| JsValue::from_str(&format!("tamper20 prove: {e:?}")))?;
-        let mut opened: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
-        let root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
-        let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xFEu8; 16], self.wots_slot));
-        let mut wots_msg = Vec::with_capacity(64);
-        wots_msg.extend_from_slice(&batch_hash);
-        wots_msg.extend_from_slice(&root);
-        let wots_sig = kp.sign(&wots_msg);
-
-        let vcfg = hardcoded_config_20_verifier();
-        let check = |vals: &[BinaryElem32], stmt: &[u8]| -> bool {
-            let mut vfs = FiatShamir::new_blake3();
-            vfs.absorb_bytes(b"zkdoom-batch20-stmt-v1", stmt);
-            verify_with_post_commit_claims::<BinaryElem32, BinaryElem128, _, _>(
-                &vcfg,
-                &proof,
-                vals,
-                vfs,
-                |tr| select_post_commit_20(frame_count as usize, tr),
-            )
-            .ok()
-            .flatten()
-            .is_some()
-        };
-
-        let honest_ok = check(&opened, &stmt_bytes) && verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        opened[2] = opened[2].add(&BinaryElem32::one());
-        let pixel_flip_rejected = !check(&opened, &stmt_bytes);
-        opened[2] = opened[2].add(&BinaryElem32::one());
-        let mut bad_stmt = stmt_bytes.clone();
-        bad_stmt[0] ^= 1;
-        let statement_flip_rejected = !check(&opened, &bad_stmt);
-        let mut bad_msg = wots_msg.clone();
-        bad_msg[0] ^= 1;
-        let wots_flip_rejected = !verify_one(&kp.pk, &kp.domain, &bad_msg, &wots_sig);
-
-        Ok(DoomTamperReport {
-            honest_ok,
-            pixel_flip_rejected,
-            statement_flip_rejected,
-            wots_flip_rejected,
-            elapsed_ms: now_ms() - t0,
+            wots_sig_hex: hex_bytes(&sig_bytes[..32]),
+            proof_bytes,
+            opened_vals_bytes: Vec::new(),
+            wots_pk_bytes: kp.pk.0.to_vec(),
+            wots_domain_bytes: encode_domain(&kp.domain),
+            wots_sig_bytes: sig_bytes.to_vec(),
         })
     }
 
@@ -918,15 +1117,13 @@ impl BatchProver20 {
     }
 }
 
-/// Delayed `2^24` True HVZK Batch Prover (`16,777,216` elements = 64 frames in ONE ~238 KB proof).
+/// Delayed `2^24` True HVZK Anti-Cheat Batch Prover (`16,777,216` elements = 64 frames in ONE ~238 KB proof).
 #[wasm_bindgen]
 pub struct BatchProver24Zk {
     prover_cfg_24: ProverConfig<BinaryElem32, BinaryElem128>,
     layout: ZkLayout,
     program_hash: [u8; 32],
     wad_hash: [u8; 32],
-    prev_batch_hash: [u8; 32],
-    batch_num: u32,
     wots_seed: [u8; 32],
     wots_slot: u64,
 }
@@ -945,8 +1142,6 @@ impl BatchProver24Zk {
             layout,
             program_hash: parse_hex_32(program_hash_hex),
             wad_hash: parse_hex_32(wad_hash_hex),
-            prev_batch_hash: [0u8; 32],
-            batch_num: 0,
             wots_seed: [0xA4u8; 32],
             wots_slot: 0,
         })
@@ -955,12 +1150,14 @@ impl BatchProver24Zk {
     pub fn prove_batch_zk(
         &mut self,
         packed_bytes: &[u8],
+        batch_num: u32,
+        prev_hash_hex: &str,
         frame_count: u32,
         start_frame: u32,
         end_frame: u32,
         batch_gas: f64,
         total_gas: f64,
-    ) -> Result<BatchProofReport, JsValue> {
+    ) -> Result<BatchProofBundle, JsValue> {
         let active_words = (packed_bytes.len() / 4).min(self.layout.private_capacity());
         let mut secret_witness = Vec::with_capacity(active_words);
         for i in 0..active_words {
@@ -968,9 +1165,8 @@ impl BatchProver24Zk {
             secret_witness.push(BinaryElem32::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         }
 
-        let batch_num = self.batch_num + 1;
         let batch_hash = blake3_hash(b"zkdoom-batch24-hvzk", &packed_bytes[..active_words * 4]);
-        let prev_hash = self.prev_batch_hash;
+        let prev_hash = parse_hex_32(prev_hash_hex);
         let stmt_bytes = build_batch_statement(
             &self.program_hash,
             &self.wad_hash,
@@ -1020,9 +1216,11 @@ impl BatchProver24Zk {
         let prove_ms = now_ms() - t_prove;
 
         let ligerito_root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
+        let proof_bytes = postcard::to_allocvec(&proof)
+            .map_err(|e| JsValue::from_str(&format!("ligerito24 hvzk serialize: {e:?}")))?;
 
         let t_wots = now_ms();
-        let slot = self.wots_slot;
+        let slot = (batch_num as u64) << 16 | (self.wots_slot & 0xffff);
         self.wots_slot += 1;
         let kp = WotsKeyPair::derive(&self.wots_seed, Domain::new([0xD4u8; 16], slot));
         let mut wots_msg = Vec::with_capacity(64);
@@ -1030,38 +1228,31 @@ impl BatchProver24Zk {
         wots_msg.extend_from_slice(&ligerito_root);
         let wots_sig = kp.sign(&wots_msg);
         let wots_ms = now_ms() - t_wots;
+        let sig_bytes = wots_sig.to_bytes();
 
-        let t_ver = now_ms();
-        let vcfg = hardcoded_config_24_verifier();
-        let mut vfs = FiatShamir::new_blake3();
-        vfs.absorb_bytes(b"zkdoom-batch24-hvzk-v1", &stmt_bytes);
-        let verified =
-            verify_zk_with_evaluations(&vcfg, &self.layout, &proof, &claims, vfs).unwrap_or(false);
-        let wots_verified = verify_one(&kp.pk, &kp.domain, &wots_msg, &wots_sig);
-        let verify_ms = now_ms() - t_ver;
+        let total_wire_len = (proof_bytes.len() + claims.len() * 4 + SIGNATURE_BYTES) as u32;
 
-        self.batch_num = batch_num;
-        self.prev_batch_hash = batch_hash;
-
-        Ok(BatchProofReport {
+        Ok(BatchProofBundle {
             batch_num,
             start_frame,
             end_frame,
             frame_count,
-            verified,
-            wots_verified,
             batch_gas,
             total_gas,
             audited_claims: claims.len() as u32,
             log_size: 24,
-            proof_bytes: (proof.size_of() + claims.len() * 4 + SIGNATURE_BYTES) as u32,
+            proof_bytes_len: total_wire_len,
             prove_ms,
-            verify_ms,
             wots_ms,
             batch_hash_hex: hex_bytes(&batch_hash),
             prev_hash_hex: hex_bytes(&prev_hash),
             ligerito_root_hex: hex_bytes(&ligerito_root),
-            wots_sig_hex: hex_bytes(&wots_sig.to_bytes()[..32]),
+            wots_sig_hex: hex_bytes(&sig_bytes[..32]),
+            proof_bytes,
+            opened_vals_bytes: Vec::new(),
+            wots_pk_bytes: kp.pk.0.to_vec(),
+            wots_domain_bytes: encode_domain(&kp.domain),
+            wots_sig_bytes: sig_bytes.to_vec(),
         })
     }
 }

@@ -517,7 +517,7 @@
     <div id="crt-screen" class="crt-screen" tabindex="0" title="Click to focus keyboard for DOOM">
       <canvas id="doom-canvas" width="320" height="200"></canvas>
       <div id="boot-overlay" class="boot-overlay"><span class="boot-banner">C:\ZKDOOM&gt; POLKAVM.EXE DOOM.POLKAVM DOOM1.WAD</span>
-<span id="boot-log">Initializing WebAssembly (+simd128 +tail-call)...</span></div>
+<span id="boot-log">Initializing WebAssembly 1.0 MVP (+simd128)...</span></div>
     </div>
     <div class="keys-strip">
       <div>
@@ -553,7 +553,8 @@
 
   <div class="cmd-bar">
     <button id="btn-prove" class="primary" disabled>PROVE BATCH NOW</button>
-    <button id="btn-mode" disabled>MODE: 2^20 (16F)</button>
+    <button id="btn-mode" disabled>REALTIME: 2^20 (16F)</button>
+    <button id="btn-anticheat" disabled>ANTICHEAT: OFF</button>
     <button id="btn-autoprove" class="active" disabled>AUTO-PROVE: ON</button>
     <button id="btn-e1m1" disabled>START E1M1</button>
     <button id="btn-zksim" disabled>ZK SIMULATOR</button>
@@ -585,7 +586,7 @@
       <div id="hud-batch" class="hud-val">0 / 16</div>
     </div>
     <div class="hud-cell">
-      <div class="hud-label">PROVE / VERIFY (WORKER)</div>
+      <div class="hud-label">PROVE (WKR) / VERIFY (MAIN)</div>
       <div id="hud-prove" class="hud-val amber">--</div>
     </div>
     <div class="hud-cell">
@@ -614,14 +615,15 @@
       <h3>1. EXECUTION: POLKAVM (RV64EM) -&gt; WEBASSEMBLY 1.0 MVP JIT</h3>
       <p>Your browser downloads real 1993 id Software <code>doom.polkavm</code> (64-bit PolkaVM v0.39, 165,507 instructions) + Shareware <code>doom1.wad</code> and JIT-compiles it in ~31 ms into a pure WebAssembly 1.0 module (zero tail-calls, runs on Chrome/Firefox/iPhone Safari) at locked <span class="hl-ok">35 FPS</span> (~300 FPS uncapped) with exact cumulative gas (<code>CGAS</code>) and bit-exact SHA-256 pixel output vs the PolkaVM interpreter.</p>
 
-      <h3>2. WHAT IS PROVED (AND WHAT ISN'T YET)</h3>
-      <p>A background Web Worker commits each batch of 320x200 framebuffers + 13 PolkaVM registers + gas/cgas counters using <code>Ligerito v0.9.0</code> (binary-field PCS over <code>GF(2^32)/GF(2^128)</code>, BLAKE3 transcript) and signs each batch root with a post-quantum <code>272 B</code> BLAKE3 <code>WOTS+C</code> receipt (0 ms stutter on gameplay). Note: the browser worker proves commitments over VM output snapshots, not the full ~12M-op CPU trace per rendered frame yet; full RV64EM execution-trace proving (offline memory <code>W==R</code>, PC-continuity sumcheck, bytecode audit) lives natively in <code>crates/pvm2-prover</code>.</p>
+      <h3>2. ZERO-TRUST PROVER / VERIFIER SEPARATION</h3>
+      <p>The background Web Worker acts as an <span class="hl-ok">untrusted prover</span>: it commits each batch of 320x200 framebuffers + 13 PolkaVM registers + gas/cgas counters using <code>Ligerito v0.9.0</code> (<code>GF(2^32)/GF(2^128)</code>, BLAKE3 transcript), signs the root with a post-quantum <code>272 B</code> BLAKE3 <code>WOTS+C</code> receipt, and sends raw serialized proof bytes back. The <span class="hl-ok">Main Thread independently verifies</span> every proof from scratch (zero access to prover witness/config): deserializing the proof, recomputing the batch hash &amp; Fiat-Shamir statement directly from its own rendered DOOM frames, verifying Ligerito PCS + opened pixel claims, and verifying the 272 B WOTS+C signature. Note: browser proofs cover VM output snapshots, not the full ~12M-op CPU trace per rendered frame yet; full RV64EM execution-trace proving lives natively in <code>crates/pvm2-prover</code>.</p>
 
-      <h3>3. MODES &amp; TRUE HVZK SIMULATOR</h3>
+      <h3>3. REALTIME VS DELAYED ANTICHEAT (2^24) &amp; HVZK</h3>
       <ul>
-        <li><code>2^16 (1F MOBILE)</code>: 1 frame/proof (~88 KB, ~3 MB RAM, ~155 ms prove / 8 ms verify; iOS default).</li>
-        <li><code>2^20 (16F)</code>: 16 frames batched into 1 proof (~145 KB = 9.1 KB/frame, 22 ms verify).</li>
-        <li><code>2^20 HVZK (13F)</code> &amp; <code>2^24 HVZK (64F)</code>: Honest-Verifier Zero-Knowledge using degree-&lt;148 Novel Basis row blinding + 8-col <code>GF(2^128)</code> folding blinding (zero extra proof bytes). Click <code>ZK SIMULATOR</code> to verify a real proof vs a zero-witness simulated proof live in-browser, or <code>TAMPER TEST</code> to verify 3x 1-bit forgeries are rejected.</li>
+        <li><code>REALTIME: 2^16 (1F)</code>: 1 frame/proof (~88 KB, ~3 MB RAM, ~155 ms prove / ~7 ms main-thread verify; mobile/iOS default).</li>
+        <li><code>REALTIME: 2^20 (16F)</code> &amp; <code>2^20 HVZK (13F)</code>: fast realtime batches (~145 KB, ~1.8–2.6 s prove / ~20 ms independent verify).</li>
+        <li><code>ANTICHEAT: 2^24 (64F)</code>: dedicated toggle for delayed anti-cheat True HVZK blocks (64 frames / 16.7M elements in one ~238 KB proof, ~45 s in single-threaded browser WASM). Toggle off or click <code>REALTIME</code> at any time to cancel cleanly and return to realtime.</li>
+        <li><code>ZK SIMULATOR</code> &amp; <code>TAMPER TEST</code>: compare a real HVZK proof against a zero-witness simulator, or run 4 live 1-bit forgery attacks (proof byte, DOOM pixel, opened claim, WOTS+C signature) against the independent Main-Thread verifier.</li>
       </ul>
 
       <h3>4. NATIVE BENCHMARKS &amp; SOURCE CODE</h3>
@@ -637,7 +639,11 @@
 </div>
 
 <script type="module">
-import init, { jit_compile_polkavm, blake3_hex } from "./pkg/zkdoom_wasm.js";
+import init, {
+  jit_compile_polkavm,
+  blake3_hex,
+  verify_batch_proof_independent,
+} from "./pkg/zkdoom_wasm.js";
 
 const MEM_MASK = 0x01ffffff;
 const HEADER_OFFSET = 64000;
@@ -647,15 +653,23 @@ const TIC_MS = 1000 / 35;          // Authentic 1993 DOOM 35 Hz ticrate (28.57 m
 const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900);
 
-const MODES = [
-  { id: "16",      label: "MODE: 2^16 (1F MOBILE)", slots: 1,  every: 35, tag: "2^16",      desc: "2^16 low-RAM mobile mode (1 frame, ~3MB RAM, ~140ms)" },
-  { id: "20",      label: "MODE: 2^20 (16F)",       slots: 16, every: 16, tag: "2^20",      desc: "2^20 fast batch (16 frames, 64 post-commit openings)" },
-  { id: "20_hvzk", label: "MODE: 2^20 HVZK (13F)",  slots: 13, every: 13, tag: "2^20 HVZK", desc: "2^20 True HVZK (13 frames, deg-<148 RS blinding + 8-col GF(2^128) blinding)" },
-  { id: "24_hvzk", label: "MODE: 2^24 HVZK (64F)",  slots: 64, every: 64, tag: "2^24 HVZK", desc: "2^24 Delayed Anti-Cheat HVZK (64 frames / 16.7M elems in Worker, ~3.7KB/f)" },
+const REALTIME_MODES = [
+  { id: "16",      label: "REALTIME: 2^16 (1F)",      slots: 1,  every: 20, tag: "2^16",      desc: "2^16 realtime low-RAM (1 frame, ~3MB RAM, ~150ms prove)" },
+  { id: "20",      label: "REALTIME: 2^20 (16F)",     slots: 16, every: 16, tag: "2^20",      desc: "2^20 realtime batch (16 frames, 64 post-commit pixel openings)" },
+  { id: "20_hvzk", label: "REALTIME: 2^20 HVZK (13F)", slots: 13, every: 13, tag: "2^20 HVZK", desc: "2^20 realtime True HVZK (13 frames, deg-<148 RS + 8-col GF(2^128) blinding)" },
 ];
+const ANTICHEAT_MODE = {
+  id: "24_hvzk",
+  label: "ANTICHEAT: 2^24 (64F)",
+  slots: 64,
+  every: 64,
+  tag: "2^24 HVZK",
+  desc: "2^24 Delayed Anti-Cheat HVZK (64 frames / 16.7M elems, ~45s single-thread WASM)",
+};
 let modeIdx = IS_MOBILE ? 0 : 1;
+let anticheatEnabled = false;
 let ticsSinceAutoProve = 0;
-function currentMode() { return MODES[modeIdx]; }
+function currentMode() { return anticheatEnabled ? ANTICHEAT_MODE : REALTIME_MODES[modeIdx]; }
 
 const canvas = document.getElementById("doom-canvas");
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -673,6 +687,7 @@ const focusHint = document.getElementById("focus-hint");
 
 const btnProve = document.getElementById("btn-prove");
 const btnMode = document.getElementById("btn-mode");
+const btnAnticheat = document.getElementById("btn-anticheat");
 const btnAutoProve = document.getElementById("btn-autoprove");
 const btnE1M1 = document.getElementById("btn-e1m1");
 const btnZkSim = document.getElementById("btn-zksim");
@@ -704,9 +719,15 @@ let frameBgra = new Uint8Array(320 * 200 * 4);
 let stdoutQueue = "";
 const textDecoder = new TextDecoder("utf-8");
 
+// Worker & Main-Thread Verifier chain state (Main Thread owns the verified hash chain!)
 let worker = null;
+let workerGen = 0;
 let workerReady = false;
 let workerBusy = false;
+let nextJobId = 1;
+let inFlightJob = null;
+let chainBatchNum = 0;
+let chainPrevHashHex = "0".repeat(64);
 let paused = false;
 let uncapFps = false;
 let autoProve = true;
@@ -759,9 +780,24 @@ function setStatus(label, cls = "") {
 }
 
 function updateBatchHud() {
-  const state = workerBusy ? "PROVING" : "IDLE";
+  let state = "IDLE";
+  if (!workerReady) {
+    state = "INIT...";
+  } else if (workerBusy && inFlightJob) {
+    const secs = ((performance.now() - inFlightJob.startedAt) / 1000).toFixed(1);
+    const label = inFlightJob.kind === "zk_sim"
+      ? "HVZK SIM"
+      : inFlightJob.kind === "prove_for_tamper"
+      ? "TAMPER"
+      : inFlightJob.mode.tag;
+    state = `PROVING ${label} ${secs}s`;
+  }
   hudBatch.textContent = `${batchCount} / ${currentMode().slots} (${state})`;
 }
+
+window.setInterval(() => {
+  if (workerBusy && inFlightJob) updateBatchHud();
+}, 250);
 
 function jitTickOnce() {
   const gBefore = Number(jit.gas.value);
@@ -817,14 +853,22 @@ function captureCurrentFrameIntoBatch() {
 
 function flushBatchToWorker(kind = "prove_batch") {
   if (!worker || !workerReady || workerBusy || batchCount === 0) return false;
-  const mode = currentMode();
-  workerBusy = true;
-  if (kind === "tamper_test") setStatus("TAMPER 2^20", "");
-  else if (kind === "zk_sim") setStatus("HVZK SIM...", "");
-  else setStatus("PROVING " + mode.tag, "");
-  updateBatchHud();
+  const activeMode = currentMode();
+  // For TAMPER TEST while in 2^24 anti-cheat mode, test 2^20 so it completes in ~2s instead of 45s.
+  const jobMode =
+    kind === "prove_for_tamper" && activeMode.id === "24_hvzk"
+      ? REALTIME_MODES[1]
+      : activeMode;
 
-  const payload = batchBuf;
+  workerBusy = true;
+  const jobId = nextJobId++;
+  const batchNum = chainBatchNum + 1;
+  const prevHashHex = chainPrevHashHex;
+
+  if (kind === "prove_for_tamper") setStatus("TAMPER " + jobMode.tag, "");
+  else if (kind === "zk_sim") setStatus("HVZK SIM...", "");
+  else setStatus("PROVING " + jobMode.tag, "");
+
   const count = batchCount;
   const startF = batchStartFrame;
   const endF = batchEndFrame;
@@ -832,15 +876,37 @@ function flushBatchToWorker(kind = "prove_batch") {
   const tGas = batchTotalGas;
 
   if (kind === "prove_batch") {
-    batchBuf = new Uint8Array(mode.slots * SLOT_BYTES);
+    const payload = batchBuf;
+    // Main Thread keeps its OWN independent copy of the rendered DOOM frames so it can verify
+    // the untrusted Worker's proof bytes and opened pixel claims without trusting the Worker!
+    const expectedBytes = payload.slice(0, count * SLOT_BYTES);
+    batchBuf = new Uint8Array(activeMode.slots * SLOT_BYTES);
     batchCount = 0;
     batchGas = 0;
     ticsSinceAutoProve = 0;
+
+    inFlightJob = {
+      jobId,
+      kind,
+      mode: jobMode,
+      batchNum,
+      prevHashHex,
+      frameCount: count,
+      startFrame: startF,
+      endFrame: endF,
+      batchGas: bGas,
+      totalGas: tGas,
+      expectedBytes,
+      startedAt: performance.now(),
+    };
     updateBatchHud();
     worker.postMessage(
       {
         type: "prove_batch",
-        mode: mode.id,
+        jobId,
+        mode: jobMode.id,
+        batchNum,
+        prevHashHex,
         buffer: payload.buffer,
         frameCount: count,
         startFrame: startF,
@@ -851,20 +917,45 @@ function flushBatchToWorker(kind = "prove_batch") {
       [payload.buffer]
     );
   } else {
-    const capped = mode.id === "16" ? 1 : Math.min(count, 13);
-    const copy = payload.slice(0, capped * SLOT_BYTES);
+    const capped =
+      kind === "prove_for_tamper"
+        ? Math.min(count, jobMode.slots)
+        : activeMode.id === "16"
+        ? 1
+        : Math.min(count, 13);
+    const workerCopy = batchBuf.slice(0, capped * SLOT_BYTES);
+    const expectedBytes = kind === "prove_for_tamper" ? workerCopy.slice() : null;
+
+    inFlightJob = {
+      jobId,
+      kind,
+      mode: jobMode,
+      batchNum,
+      prevHashHex,
+      frameCount: capped,
+      startFrame: startF,
+      endFrame: endF,
+      batchGas: bGas,
+      totalGas: tGas,
+      expectedBytes,
+      startedAt: performance.now(),
+    };
+    updateBatchHud();
     worker.postMessage(
       {
         type: kind,
-        mode: mode.id,
-        buffer: copy.buffer,
+        jobId,
+        mode: jobMode.id,
+        batchNum,
+        prevHashHex,
+        buffer: workerCopy.buffer,
         frameCount: capped,
         startFrame: startF,
         endFrame: endF,
         batchGas: bGas,
         totalGas: tGas,
       },
-      [copy.buffer]
+      [workerCopy.buffer]
     );
   }
   return true;
@@ -900,89 +991,244 @@ function drawFrame() {
   }
 }
 
-function handleProofResult(rep) {
-  const ok = rep.verified && rep.wots_verified;
-  const kbTotal = rep.proof_bytes / 1024;
-  const kbPerFrame = kbTotal / Math.max(1, rep.frame_count);
-  const msPerFrame = rep.prove_ms / Math.max(1, rep.frame_count);
+function handleProofBundle(job, msg) {
+  const rep = msg.report;
+  // INDEPENDENT MAIN-THREAD VERIFICATION (zero access to ProverConfig, poly, or secret witness!)
+  const ver = verify_batch_proof_independent(
+    job.mode.id,
+    progHashHex,
+    wadHashHex,
+    job.batchNum,
+    job.startFrame,
+    job.endFrame,
+    job.frameCount,
+    job.batchGas,
+    job.totalGas,
+    job.prevHashHex,
+    job.expectedBytes,
+    msg.proofBytes,
+    msg.openedValsBytes,
+    msg.wotsPkBytes,
+    msg.wotsDomainBytes,
+    msg.wotsSigBytes
+  );
 
-  hudProve.textContent = `${rep.prove_ms.toFixed(0)}ms / ${rep.verify_ms.toFixed(0)}ms`;
-  hudProve.title = `${msPerFrame.toFixed(1)} ms/frame prove, ${rep.wots_ms.toFixed(1)} ms WOTS+C`;
+  const ok = ver.ok;
+  const ligeritoOk = ver.ligerito_ok;
+  const wotsOk = ver.wots_ok;
+  const frameMatchOk = ver.frame_match_ok;
+  const verifyMs = ver.verify_ms;
+  const matchedClaims = ver.matched_claims;
+  const auditedClaims = ver.audited_claims;
+  const verifiedBatchHash = ver.batch_hash_hex;
+  const verifiedRootHex = ver.ligerito_root_hex;
+  const errMsg = ver.error_msg;
+  ver.free();
+
+  if (ok) {
+    chainBatchNum = job.batchNum;
+    chainPrevHashHex = verifiedBatchHash;
+  }
+
+  const kbTotal = rep.proof_bytes_len / 1024;
+  const kbPerFrame = kbTotal / Math.max(1, job.frameCount);
+  const msPerFrame = rep.prove_ms / Math.max(1, job.frameCount);
+
+  hudProve.textContent = `${rep.prove_ms.toFixed(0)}ms / ${verifyMs.toFixed(1)}ms`;
+  hudProve.title = `Worker prove: ${msPerFrame.toFixed(1)} ms/f (+${rep.wots_ms.toFixed(1)}ms WOTS+C) | Independent Main-Thread verify: ${verifyMs.toFixed(1)} ms`;
   hudSize.textContent = `${kbTotal.toFixed(1)}KB (${kbPerFrame.toFixed(1)}KB/f)`;
-  hudRoot.textContent = rep.ligerito_root_hex.slice(0, 14);
+  hudRoot.textContent = verifiedRootHex ? verifiedRootHex.slice(0, 14) : "INVALID";
 
   lastProofJson = {
     engine: "polkavm-v0.39-wasm-jit-doom-1.9",
-    pcs: rep.mode === "24_hvzk" ? "ligerito-v0.9.0-hvzk-2^24-worker"
-       : rep.mode === "20_hvzk" ? "ligerito-v0.9.0-hvzk-2^20-worker"
-       : "ligerito-v0.9.0-blake3-2^20-worker",
+    verification: "independent-main-thread-zero-trust",
+    pcs: job.mode.id === "24_hvzk" ? "ligerito-v0.9.0-hvzk-2^24"
+       : job.mode.id === "20_hvzk" ? "ligerito-v0.9.0-hvzk-2^20"
+       : job.mode.id === "16" ? "ligerito-v0.9.0-blake3-2^16"
+       : "ligerito-v0.9.0-blake3-2^20",
     receipt: "blake3-wots-c-272b",
     program_hash: progHashHex,
     wad_hash: wadHashHex,
-    batch_num: rep.batch_num,
-    frames: [rep.start_frame, rep.end_frame],
-    frame_count: rep.frame_count,
-    verified: rep.verified,
-    wots_verified: rep.wots_verified,
-    batch_gas: rep.batch_gas,
-    total_gas: rep.total_gas,
-    audited_claims: rep.audited_claims,
-    proof_bytes: rep.proof_bytes,
+    batch_num: job.batchNum,
+    frames: [job.startFrame, job.endFrame],
+    frame_count: job.frameCount,
+    verified_independent: ok,
+    ligerito_ok: ligeritoOk,
+    wots_ok: wotsOk,
+    frame_match_ok: frameMatchOk,
+    matched_claims: matchedClaims,
+    audited_claims: auditedClaims,
+    batch_gas: job.batchGas,
+    total_gas: job.totalGas,
+    wire_proof_bytes: rep.proof_bytes_len,
+    raw_ligerito_bytes: msg.proofBytes.length,
     kb_per_frame: Number(kbPerFrame.toFixed(2)),
     timings_ms: {
-      prove_total: Number(rep.prove_ms.toFixed(2)),
-      prove_per_frame: Number(msPerFrame.toFixed(2)),
-      verify: Number(rep.verify_ms.toFixed(2)),
-      wots: Number(rep.wots_ms.toFixed(2)),
+      worker_prove_total: Number(rep.prove_ms.toFixed(2)),
+      worker_prove_per_frame: Number(msPerFrame.toFixed(2)),
+      worker_wots: Number(rep.wots_ms.toFixed(2)),
+      main_thread_verify: Number(verifyMs.toFixed(2)),
     },
-    batch_hash: rep.batch_hash_hex,
-    prev_hash: rep.prev_hash_hex,
-    ligerito_root: rep.ligerito_root_hex,
+    batch_hash: verifiedBatchHash,
+    prev_hash: job.prevHashHex,
+    ligerito_root: verifiedRootHex,
     wots_sig_prefix: rep.wots_sig_hex,
   };
   btnCopy.disabled = false;
 
-  const isZk = rep.mode === "20_hvzk" || rep.mode === "24_hvzk";
+  const isZk = job.mode.id === "20_hvzk" || job.mode.id === "24_hvzk";
   const modeLabel = isZk ? `2^${rep.log_size}-HVZK` : `2^${rep.log_size}`;
   const tag = ok ? (isZk ? "[HVZK  OK]" : "[VERIFIED]") : "[FAILED  ]";
   appendLog(
-    `${ts()} ${tag} batch=#${String(rep.batch_num).padStart(3, "0")} frames=${rep.start_frame}..${rep.end_frame}(${rep.frame_count}f) poly=${modeLabel} open=${rep.audited_claims} cgas=${fmtGas(rep.total_gas)} prove=${rep.prove_ms.toFixed(0)}ms(${msPerFrame.toFixed(0)}ms/f) ver=${rep.verify_ms.toFixed(0)}ms wots=${rep.wots_ms.toFixed(0)}ms size=${kbTotal.toFixed(1)}KB(${kbPerFrame.toFixed(1)}KB/f)`,
+    `${ts()} ${tag} batch=#${String(job.batchNum).padStart(3, "0")} frames=${job.startFrame}..${job.endFrame}(${job.frameCount}f) poly=${modeLabel} claims=${matchedClaims}/${auditedClaims} cgas=${fmtGas(job.totalGas)} prove=${rep.prove_ms.toFixed(0)}ms(${msPerFrame.toFixed(0)}ms/f) main_ver=${verifyMs.toFixed(1)}ms wots272=${wotsOk ? "OK" : "FAIL"} size=${kbTotal.toFixed(1)}KB(${kbPerFrame.toFixed(1)}KB/f)`,
     ok ? "log-ok" : "log-err"
   );
+  if (!ok && errMsg) {
+    appendLog(`           REJECT REASON: ${errMsg}`, "log-err");
+  }
   appendLog(
-    `           root=${rep.ligerito_root_hex.slice(0, 24)}.. batch=${rep.batch_hash_hex.slice(0, 24)}.. prev=${rep.prev_hash_hex.slice(0, 16)}.. wots272=${rep.wots_sig_hex.slice(0, 16)}..`,
+    `           root=${verifiedRootHex.slice(0, 24)}.. batch=${verifiedBatchHash.slice(0, 24)}.. prev=${job.prevHashHex.slice(0, 16)}.. wots272=${rep.wots_sig_hex.slice(0, 16)}..`,
     "log-dim"
   );
-  setStatus(ok ? (isZk ? `HVZK 2^${rep.log_size} OK` : "VERIFIED 2^20") : "VERIFY ERR", ok ? "ok" : "err");
+  setStatus(ok ? (isZk ? `HVZK 2^${rep.log_size} OK` : `VERIFIED 2^${rep.log_size}`) : "VERIFY ERR", ok ? "ok" : "err");
+}
+
+function handleTamperBundle(job, msg) {
+  const t0 = performance.now();
+  const runCheck = (expBytes, pBytes, ovBytes, sigBytes, gasOverride = job.batchGas) => {
+    const r = verify_batch_proof_independent(
+      job.mode.id,
+      progHashHex,
+      wadHashHex,
+      job.batchNum,
+      job.startFrame,
+      job.endFrame,
+      job.frameCount,
+      gasOverride,
+      job.totalGas,
+      job.prevHashHex,
+      expBytes,
+      pBytes,
+      ovBytes,
+      msg.wotsPkBytes,
+      msg.wotsDomainBytes,
+      sigBytes
+    );
+    const ok = r.ok;
+    r.free();
+    return ok;
+  };
+
+  // 1. Honest proof MUST PASS
+  const honestOk = runCheck(job.expectedBytes, msg.proofBytes, msg.openedValsBytes, msg.wotsSigBytes);
+
+  // 2. Flip 1 bit inside serialized Ligerito proof bytes MUST REJECT
+  const badProof = msg.proofBytes.slice();
+  badProof[Math.floor(badProof.length / 2)] ^= 1;
+  const proofFlipRejected = !runCheck(job.expectedBytes, badProof, msg.openedValsBytes, msg.wotsSigBytes);
+
+  // 3. Flip 1 bit inside the Main Thread's DOOM pixel framebuffer MUST REJECT
+  const badPixels = job.expectedBytes.slice();
+  badPixels[Math.min(1234, badPixels.length - 1)] ^= 1;
+  const pixelFlipRejected = !runCheck(badPixels, msg.proofBytes, msg.openedValsBytes, msg.wotsSigBytes);
+
+  // 4. Flip 1 bit in opened evaluation claim (or batch_gas statement for HVZK) MUST REJECT
+  let claimFlipRejected;
+  if (msg.openedValsBytes.length > 0) {
+    const badOpened = msg.openedValsBytes.slice();
+    badOpened[0] ^= 1;
+    claimFlipRejected = !runCheck(job.expectedBytes, msg.proofBytes, badOpened, msg.wotsSigBytes);
+  } else {
+    claimFlipRejected = !runCheck(
+      job.expectedBytes,
+      msg.proofBytes,
+      msg.openedValsBytes,
+      msg.wotsSigBytes,
+      job.batchGas + 1
+    );
+  }
+
+  // 5. Flip 1 bit in 272 B WOTS+C signature MUST REJECT
+  const badSig = msg.wotsSigBytes.slice();
+  badSig[17] ^= 1;
+  const wotsFlipRejected = !runCheck(job.expectedBytes, msg.proofBytes, msg.openedValsBytes, badSig);
+
+  const verifyTotalMs = performance.now() - t0;
+  const allOk = honestOk && proofFlipRejected && pixelFlipRejected && claimFlipRejected && wotsFlipRejected;
+  appendLog(
+    `${ts()} [TAMPER  ] main-thread verify (${job.mode.tag}): honest=${honestOk ? "PASS" : "FAIL"} | 1bit_proof=${proofFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_pixel=${pixelFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_claim=${claimFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_wots=${wotsFlipRejected ? "REJECTED" : "ACCEPTED!"} (prove=${msg.report.prove_ms.toFixed(0)}ms, 5x_ver=${verifyTotalMs.toFixed(0)}ms)`,
+    allOk ? "log-ok" : "log-err"
+  );
+  setStatus(allOk ? "4/4 REJECTED" : "TAMPER FAIL", allOk ? "ok" : "err");
+}
+
+function resetWorker(reason = "") {
+  if (worker) {
+    try { worker.terminate(); } catch (_) {}
+    worker = null;
+  }
+  workerGen++;
+  workerReady = false;
+  workerBusy = false;
+  inFlightJob = null;
+  updateBatchHud();
+  if (reason) {
+    appendLog(`${ts()} [WORKER  ] restarted worker (${reason})`, "log-dim");
+  }
+  setupWorker(progHashHex, wadHashHex);
 }
 
 function setupWorker(pHash, wHash) {
+  const myGen = workerGen;
+  let w;
   try {
-    worker = new Worker("./prover-worker.js", { type: "module" });
+    w = new Worker("./prover-worker.js", { type: "module" });
   } catch (e) {
     appendLog(`${ts()} [WORKER! ] Web Worker unavailable: ${e}`, "log-err");
     return;
   }
-  worker.onerror = (ev) => {
-    workerBusy = false;
-    updateBatchHud();
-    appendLog(`${ts()} [WORKER! ] ${ev.message || "worker error"}`, "log-err");
+  worker = w;
+  w.onerror = (ev) => {
+    if (myGen !== workerGen) return;
+    appendLog(`${ts()} [WORKER! ] ${ev.message || "worker error"} — auto-restarting...`, "log-err");
+    setStatus("WORKER RESET", "err");
+    resetWorker();
   };
-  worker.onmessage = (ev) => {
+  w.onmessage = (ev) => {
+    if (myGen !== workerGen) return;
     const msg = ev.data;
     if (msg.type === "ready") {
       workerReady = true;
-      appendLog(`${ts()} [WORKER  ] Ligerito Web Worker ready [2^20 | 2^20 HVZK | 2^24 HVZK] + WOTS+C (0ms main-thread block)`, "log-ok");
-      if (batchCount > 0) flushBatchToWorker("prove_batch");
-    } else if (msg.type === "proof_result") {
-      workerBusy = false;
       updateBatchHud();
-      handleProofResult(msg.report);
+      if (chainBatchNum === 0) {
+        appendLog(`${ts()} [WORKER  ] Untrusted Prover Worker ready (${currentMode().tag}); Main Thread runs independent zero-trust verifier`, "log-ok");
+      }
+      const m = currentMode();
+      if ((chainBatchNum === 0 && batchCount > 0) || (autoProve && batchCount >= m.slots)) {
+        flushBatchToWorker("prove_batch");
+      }
+    } else if (msg.type === "proof_bundle") {
+      const job = inFlightJob;
+      workerBusy = false;
+      inFlightJob = null;
+      updateBatchHud();
+      if (job && job.jobId === msg.jobId) {
+        handleProofBundle(job, msg);
+      }
       if (autoProve && batchCount >= currentMode().slots) {
         flushBatchToWorker("prove_batch");
       }
+    } else if (msg.type === "tamper_bundle") {
+      const job = inFlightJob;
+      workerBusy = false;
+      inFlightJob = null;
+      updateBatchHud();
+      if (job && job.jobId === msg.jobId) {
+        handleTamperBundle(job, msg);
+      }
     } else if (msg.type === "zk_sim_result") {
       workerBusy = false;
+      inFlightJob = null;
       updateBatchHud();
       const s = msg.report;
       const ok = s.real_verified && s.sim_verified && s.roots_distinct;
@@ -991,24 +1237,15 @@ function setupWorker(pHash, wHash) {
         ok ? "log-ok" : "log-err"
       );
       setStatus(ok ? "HVZK SIM OK" : "SIM FAIL", ok ? "ok" : "err");
-    } else if (msg.type === "tamper_result") {
-      workerBusy = false;
-      updateBatchHud();
-      const tr = msg.report;
-      const allOk = tr.honest_ok && tr.pixel_flip_rejected && tr.statement_flip_rejected && tr.wots_flip_rejected;
-      appendLog(
-        `${ts()} [TAMPER20] honest=${tr.honest_ok ? "PASS" : "FAIL"} | 1bit_pixel_claim=${tr.pixel_flip_rejected ? "REJECTED" : "ACCEPTED!"} | 1bit_statement=${tr.statement_flip_rejected ? "REJECTED" : "ACCEPTED!"} | 1bit_wots_digest=${tr.wots_flip_rejected ? "REJECTED" : "ACCEPTED!"} (${tr.elapsed_ms.toFixed(0)}ms)`,
-        allOk ? "log-ok" : "log-err"
-      );
-      setStatus(allOk ? "3/3 REJECTED" : "TAMPER FAIL", allOk ? "ok" : "err");
     } else if (msg.type === "error") {
       workerBusy = false;
+      inFlightJob = null;
       updateBatchHud();
       appendLog(`${ts()} [WORKER! ] ${msg.message}`, "log-err");
       setStatus("WORKER ERR", "err");
     }
   };
-  worker.postMessage({ type: "init", programHash: pHash, wadHash: wHash, initialMode: currentMode().id });
+  w.postMessage({ type: "init", programHash: pHash, wadHash: wHash, initialMode: currentMode().id });
 }
 
 function rafLoop(now) {
@@ -1207,11 +1444,16 @@ btnProve.addEventListener("click", () => {
   }
 });
 
-btnMode.addEventListener("click", () => {
-  modeIdx = (modeIdx + 1) % MODES.length;
+function syncModeButtons() {
+  btnMode.textContent = REALTIME_MODES[modeIdx].label;
+  btnMode.classList.toggle("active", !anticheatEnabled);
+  btnAnticheat.textContent = anticheatEnabled ? ANTICHEAT_MODE.label : "ANTICHEAT: OFF";
+  btnAnticheat.classList.toggle("active", anticheatEnabled);
+}
+
+function applyModeChange(logTag, forceResetWorker = false) {
   const m = currentMode();
-  btnMode.textContent = m.label;
-  btnMode.classList.toggle("active", m.id !== "20");
+  syncModeButtons();
   const keep = Math.min(batchCount, m.slots);
   const nextBuf = new Uint8Array(m.slots * SLOT_BYTES);
   if (keep > 0) {
@@ -1219,8 +1461,33 @@ btnMode.addEventListener("click", () => {
   }
   batchBuf = nextBuf;
   batchCount = keep;
-  updateBatchHud();
-  appendLog(`${ts()} [MODE    ] switched to ${m.desc}`, "log-warn");
+  ticsSinceAutoProve = m.every;
+  appendLog(`${ts()} ${logTag} switched to ${m.desc}`, "log-warn");
+
+  if (workerBusy || forceResetWorker) {
+    resetWorker(`cancelled in-flight job -> ${m.tag}`);
+  } else {
+    updateBatchHud();
+    if (autoProve && workerReady && batchCount >= m.slots) {
+      flushBatchToWorker("prove_batch");
+    }
+  }
+}
+
+btnMode.addEventListener("click", () => {
+  const wasAnticheat = anticheatEnabled;
+  if (anticheatEnabled) {
+    // Clicking REALTIME while Anti-Cheat 2^24 is active returns immediately to realtime!
+    anticheatEnabled = false;
+  } else {
+    modeIdx = (modeIdx + 1) % REALTIME_MODES.length;
+  }
+  applyModeChange("[REALTIME]", wasAnticheat);
+});
+
+btnAnticheat.addEventListener("click", () => {
+  anticheatEnabled = !anticheatEnabled;
+  applyModeChange(anticheatEnabled ? "[ANTICHEAT]" : "[REALTIME]", true);
 });
 
 btnAutoProve.addEventListener("click", () => {
@@ -1254,7 +1521,9 @@ btnE1M1.addEventListener("click", async () => {
 
 btnTamper.addEventListener("click", () => {
   if (batchCount === 0) captureCurrentFrameIntoBatch();
-  if (!flushBatchToWorker("tamper_test")) {
+  const targetTag = currentMode().id === "24_hvzk" ? "2^20" : currentMode().tag;
+  appendLog(`${ts()} [TAMPER  ] proving ${targetTag} bundle in Worker, then running 5x independent Main-Thread checks (1 honest + 4x 1-bit forgeries)...`, "log-warn");
+  if (!flushBatchToWorker("prove_for_tamper")) {
     appendLog(`${ts()} [WORKER  ] busy proving previous batch...`, "log-warn");
   }
 });
@@ -1265,7 +1534,7 @@ btnFps.addEventListener("click", () => {
   btnFps.textContent = uncapFps ? "FPS: UNCAPPED" : "FPS: 35";
   btnFps.classList.toggle("active", uncapFps);
   appendLog(
-    `${ts()} [SPEED   ] ${uncapFps ? "FPS UNCAPPED (benchmark turbo mode — 14ms/rAF burst)" : "FPS LOCKED to authentic 1993 DOOM 35 Hz ticrate"}`,
+    `${ts()} [SPEED   ] ${uncapFps ? "FPS UNCAPPED (benchmark turbo mode — 8ms burst + setTimeout(0) yield)" : "FPS LOCKED to authentic 1993 DOOM 35 Hz ticrate"}`,
     "log-warn"
   );
 });
@@ -1384,7 +1653,7 @@ async function main() {
     jitTickOnce();
     const bootMs = performance.now() - tBoot;
 
-    btnMode.textContent = currentMode().label;
+    syncModeButtons();
     hashMeta.textContent = `PROG:${progHashHex.slice(0, 10)} WAD:${wadHashHex.slice(0, 10)}`;
     appendLog(
       `${ts()} [JIT MVP ] compiled doom.polkavm -> ${(jitWasmLen / 1024).toFixed(0)}KB WASM 1.0 in ${jitCompileMs.toFixed(0)}ms + init ${instMs.toFixed(0)}ms + DOOM boot ${bootMs.toFixed(0)}ms (cgas=${fmtGas(totalGasUsed)})`,
@@ -1401,6 +1670,7 @@ async function main() {
 
     btnProve.disabled = false;
     btnMode.disabled = false;
+    btnAnticheat.disabled = false;
     btnAutoProve.disabled = false;
     btnE1M1.disabled = false;
     btnZkSim.disabled = false;
