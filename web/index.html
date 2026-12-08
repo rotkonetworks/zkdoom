@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ZKDOOM // PolkaVM v0.39 + Ligerito PCS 2^20 + BLAKE3 WOTS+C</title>
+<style>
+  :root {
+    --bg: #080808;
+    --panel: #151412;
+    --bevel-hi: #3c3934;
+    --bevel-lo: #040404;
+    --border: #2a2824;
+    --text: #cfc8b8;
+    --muted: #7c766b;
+    --red: #c42b1c;
+    --red-bright: #e0422d;
+    --amber: #d69c2f;
+    --green: #3ac74c;
+    --mono: "Courier New", "Lucida Console", "Liberation Mono", ui-monospace, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-radius: 0 !important;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: none;
+    overflow-x: hidden;
+  }
+
+  .shell {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 10px 14px 20px;
+  }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    background: #1a1816;
+    border-top: 2px solid var(--bevel-hi);
+    border-left: 2px solid var(--bevel-hi);
+    border-right: 2px solid var(--bevel-lo);
+    border-bottom: 2px solid var(--bevel-lo);
+    padding: 6px 10px;
+    margin-bottom: 10px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .brand-title {
+    color: var(--red-bright);
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: 2px;
+  }
+
+  .brand-sub {
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.4px;
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .status-tag {
+    padding: 1px 6px;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    color: var(--amber);
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+  .status-tag.ok { color: var(--green); border-color: #214a26; }
+  .status-tag.err { color: var(--red-bright); border-color: #5c1912; }
+
+  a {
+    color: var(--amber);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+    color: var(--text);
+  }
+
+  .crt-frame {
+    background: #141311;
+    border-top: 2px solid var(--bevel-hi);
+    border-left: 2px solid var(--bevel-hi);
+    border-right: 2px solid var(--bevel-lo);
+    border-bottom: 2px solid var(--bevel-lo);
+    padding: 10px;
+  }
+
+  .crt-screen {
+    position: relative;
+    background: #000;
+    border: 2px solid #040404;
+    outline: 1px solid #2b2925;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    aspect-ratio: 16 / 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: crosshair;
+  }
+
+  .crt-screen:focus {
+    outline: 1px solid var(--red);
+  }
+
+  #doom-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #000;
+  }
+
+  .crt-screen::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0.14) 3px,
+      rgba(0, 0, 0, 0.14) 4px
+    );
+    pointer-events: none;
+  }
+
+  .boot-overlay {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    color: #b8b2a6;
+    padding: 18px 20px;
+    font-size: 13px;
+    overflow-y: auto;
+    z-index: 2;
+    white-space: pre-wrap;
+  }
+  .boot-overlay.hidden {
+    display: none;
+  }
+  .boot-banner {
+    background: #7c1810;
+    color: #f0e6d2;
+    padding: 2px 8px;
+    font-weight: 700;
+    display: inline-block;
+    margin-bottom: 10px;
+    letter-spacing: 1px;
+  }
+
+  .keys-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid #24221e;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .keys-strip kbd {
+    background: #0a0a09;
+    border: 1px solid #35322c;
+    color: var(--text);
+    padding: 0 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .cmd-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  button {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--text);
+    background: #22201d;
+    border-top: 2px solid #48443d;
+    border-left: 2px solid #48443d;
+    border-right: 2px solid #090908;
+    border-bottom: 2px solid #090908;
+    padding: 5px 8px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    background: #2c2925;
+    color: #fff;
+  }
+  button:active:not(:disabled) {
+    border-top: 2px solid #090908;
+    border-left: 2px solid #090908;
+    border-right: 2px solid #48443d;
+    border-bottom: 2px solid #48443d;
+    background: #191715;
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: #6e1710;
+    border-top-color: #a83226;
+    border-left-color: #a83226;
+    border-right-color: #260604;
+    border-bottom-color: #260604;
+    color: #f7efe6;
+  }
+  button.primary:hover:not(:disabled) {
+    background: #881d14;
+  }
+  button.active {
+    background: #1a3b1f;
+    border-top-color: #367840;
+    border-left-color: #367840;
+    color: #8bf099;
+  }
+
+  /* 4x2 flat beveled DOOM status HUD */
+  .hud-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: #040404;
+    border-top: 2px solid var(--bevel-hi);
+    border-left: 2px solid var(--bevel-hi);
+    border-right: 2px solid var(--bevel-lo);
+    border-bottom: 2px solid var(--bevel-lo);
+    margin-top: 10px;
+  }
+
+  .hud-cell {
+    background: #171614;
+    padding: 5px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hud-label {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+  }
+
+  .hud-val {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hud-val.red { color: var(--red-bright); }
+  .hud-val.green { color: var(--green); }
+  .hud-val.amber { color: var(--amber); }
+
+  .console-wrap {
+    margin-top: 10px;
+    background: #141311;
+    border-top: 2px solid var(--bevel-hi);
+    border-left: 2px solid var(--bevel-hi);
+    border-right: 2px solid var(--bevel-lo);
+    border-bottom: 2px solid var(--bevel-lo);
+  }
+
+  .console-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #1e1c19;
+    border-bottom: 1px solid #040404;
+    padding: 4px 10px;
+    font-size: 11px;
+    letter-spacing: 0.8px;
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  .console-head-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .console-head button {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  #proof-console {
+    background: #050505;
+    color: #bfb8a8;
+    height: 205px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .log-line { display: block; }
+  .log-ok { color: var(--green); }
+  .log-err { color: var(--red-bright); }
+  .log-warn { color: var(--amber); }
+  .log-dim { color: var(--muted); }
+  .log-doom { color: #a8a296; }
+
+  .spec-foot {
+    margin-top: 10px;
+    padding: 7px 10px;
+    background: #100f0e;
+    border: 1px solid #24221e;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Retro touch pad (shown on touchscreens / narrow screens) */
+  .touch-pad {
+    display: none;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 8px;
+    background: #141311;
+    border-top: 2px solid var(--bevel-hi);
+    border-left: 2px solid var(--bevel-hi);
+    border-right: 2px solid var(--bevel-lo);
+    border-bottom: 2px solid var(--bevel-lo);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  .touch-dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 46px);
+    grid-template-rows: repeat(2, 42px);
+    gap: 4px;
+  }
+  .touch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 64px);
+    grid-template-rows: repeat(2, 42px);
+    gap: 4px;
+  }
+  .touch-btn {
+    padding: 0;
+    font-size: 12px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .touch-btn.pressed {
+    background: #881d14;
+    color: #fff;
+  }
+
+  @media (max-width: 720px), (pointer: coarse) {
+    .touch-pad {
+      display: flex;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .shell {
+      padding: 8px 8px 18px;
+      width: 100%;
+    }
+    .crt-frame {
+      padding: 6px;
+    }
+    .touch-dpad {
+      grid-template-columns: repeat(3, 42px);
+      grid-template-rows: repeat(2, 40px);
+    }
+    .touch-actions {
+      grid-template-columns: repeat(2, 58px);
+      grid-template-rows: repeat(2, 40px);
+    }
+    .hud-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .topbar {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .keys-strip {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-title">ZKDOOM</span>
+      <span class="brand-sub">POLKAVM-&gt;WASM JIT (35 FPS) + LIGERITO [2^20 / 2^24 HVZK] + WOTS+C 272B</span>
+    </div>
+    <div class="topbar-right">
+      <span id="status-tag" class="status-tag">LOADING</span>
+      <a href="/">LIGERITO.ROTKO.NET</a>
+    </div>
+  </div>
+
+  <div class="crt-frame">
+    <div id="crt-screen" class="crt-screen" tabindex="0" title="Click to focus keyboard for DOOM">
+      <canvas id="doom-canvas" width="320" height="200"></canvas>
+      <div id="boot-overlay" class="boot-overlay"><span class="boot-banner">C:\ZKDOOM&gt; POLKAVM.EXE DOOM.POLKAVM DOOM1.WAD</span>
+<span id="boot-log">Initializing WebAssembly (+simd128 +tail-call)...</span></div>
+    </div>
+    <div class="keys-strip">
+      <div>
+        <kbd>ARROWS</kbd>/<kbd>WASD</kbd> MOVE &nbsp;
+        <kbd>CLICK</kbd>/<kbd>F</kbd> FIRE &nbsp;
+        <kbd>SPACE</kbd>/<kbd>E</kbd> USE &nbsp;
+        <kbd>SHIFT</kbd> RUN &nbsp;
+        <kbd>ENTER</kbd> MENU &nbsp;
+        <kbd>ESC</kbd> PAUSE &nbsp;
+        <kbd>TAB</kbd> MAP &nbsp;
+        <kbd>1-7</kbd> WEAPONS
+      </div>
+      <div id="focus-hint">CLICK SCREEN TO CAPTURE KEYS</div>
+    </div>
+  </div>
+
+  <div id="touch-pad" class="touch-pad">
+    <div class="touch-dpad">
+      <div></div>
+      <button class="touch-btn" data-key="173">▲</button>
+      <div></div>
+      <button class="touch-btn" data-key="172">◀</button>
+      <button class="touch-btn" data-key="175">▼</button>
+      <button class="touch-btn" data-key="174">▶</button>
+    </div>
+    <div class="touch-actions">
+      <button class="touch-btn primary" data-key="163">FIRE</button>
+      <button class="touch-btn" data-key="162">USE</button>
+      <button class="touch-btn" data-key="13">ENTER</button>
+      <button class="touch-btn" data-key="27">ESC</button>
+    </div>
+  </div>
+
+  <div class="cmd-bar">
+    <button id="btn-prove" class="primary" disabled>PROVE BATCH NOW</button>
+    <button id="btn-mode" disabled>MODE: 2^20 (16F)</button>
+    <button id="btn-autoprove" class="active" disabled>AUTO-PROVE: ON</button>
+    <button id="btn-e1m1" disabled>START E1M1</button>
+    <button id="btn-zksim" disabled>ZK SIMULATOR</button>
+    <button id="btn-tamper" disabled>TAMPER TEST</button>
+    <button id="btn-pause" disabled>PAUSE</button>
+    <button id="btn-copy" disabled>COPY JSON</button>
+  </div>
+
+  <div class="hud-strip">
+    <div class="hud-cell">
+      <div class="hud-label">FRAME</div>
+      <div id="hud-frame" class="hud-val red">0</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">LIVE FPS (0MS STUTTER)</div>
+      <div id="hud-fps" class="hud-val green">--</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">GAS / TIC</div>
+      <div id="hud-gas" class="hud-val">--</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">CGAS (CUMULATIVE)</div>
+      <div id="hud-cgas" class="hud-val amber">--</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">BATCH BUFFER (WORKER)</div>
+      <div id="hud-batch" class="hud-val">0 / 16</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">PROVE / VERIFY (WORKER)</div>
+      <div id="hud-prove" class="hud-val amber">--</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">PROOF SIZE (PER FRAME)</div>
+      <div id="hud-size" class="hud-val green">--</div>
+    </div>
+    <div class="hud-cell">
+      <div class="hud-label">LIGERITO ROOT</div>
+      <div id="hud-root" class="hud-val">--</div>
+    </div>
+  </div>
+
+  <div class="console-wrap">
+    <div class="console-head">
+      <span>C:\ZKDOOM&gt; VERIFIER LOG [DOOM STDOUT + 2^20 BATCH WORKER + BLAKE3 WOTS+C]</span>
+      <div class="console-head-right">
+        <span id="hash-meta">PROG:-- WAD:--</span>
+        <button id="btn-clear">CLEAR</button>
+      </div>
+    </div>
+    <pre id="proof-console"></pre>
+  </div>
+
+  <div class="spec-foot">
+    <div>EXECUTION: DOOM 1.9 (64-BIT POLKAVM-&gt;WASM JIT COMPILER IN BROWSER, LOCKED 35 FPS)</div>
+    <div>CRYPTO: LIGERITO v0.9.0 [2^20 FAST | 2^20 HVZK | 2^24 HVZK DELAYED] + SIMULATOR + 272B WOTS+C</div>
+  </div>
+</div>
+
+<script type="module">
+import init, { jit_compile_polkavm, blake3_hex } from "./pkg/zkdoom_wasm.js";
+
+const MEM_MASK = 0x01ffffff;
+const HEADER_OFFSET = 64000;
+const SLOT_WORDS = 65536;
+const SLOT_BYTES = SLOT_WORDS * 4; // 2^16 u32 words = 262,144 bytes per frame
+const TIC_MS = 1000 / 35;          // Authentic 1993 DOOM 35 Hz ticrate (28.57 ms)
+const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900);
+
+const MODES = [
+  { id: "16",      label: "MODE: 2^16 (1F MOBILE)", slots: 1,  every: 35, tag: "2^16",      desc: "2^16 low-RAM mobile mode (1 frame, ~3MB RAM, ~140ms)" },
+  { id: "20",      label: "MODE: 2^20 (16F)",       slots: 16, every: 16, tag: "2^20",      desc: "2^20 fast batch (16 frames, 64 post-commit openings)" },
+  { id: "20_hvzk", label: "MODE: 2^20 HVZK (13F)",  slots: 13, every: 13, tag: "2^20 HVZK", desc: "2^20 True HVZK (13 frames, deg-<148 RS blinding + 8-col GF(2^128) blinding)" },
+  { id: "24_hvzk", label: "MODE: 2^24 HVZK (64F)",  slots: 64, every: 64, tag: "2^24 HVZK", desc: "2^24 Delayed Anti-Cheat HVZK (64 frames / 16.7M elems in Worker, ~3.7KB/f)" },
+];
+let modeIdx = IS_MOBILE ? 0 : 1;
+let ticsSinceAutoProve = 0;
+function currentMode() { return MODES[modeIdx]; }
+
+const canvas = document.getElementById("doom-canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+const imgData = ctx.createImageData(320, 200);
+const crtScreen = document.getElementById("crt-screen");
+const bootOverlay = document.getElementById("boot-overlay");
+const bootLog = document.getElementById("boot-log");
+const statusTag = document.getElementById("status-tag");
+const consoleEl = document.getElementById("proof-console");
+const hashMeta = document.getElementById("hash-meta");
+const focusHint = document.getElementById("focus-hint");
+
+const btnProve = document.getElementById("btn-prove");
+const btnMode = document.getElementById("btn-mode");
+const btnAutoProve = document.getElementById("btn-autoprove");
+const btnE1M1 = document.getElementById("btn-e1m1");
+const btnZkSim = document.getElementById("btn-zksim");
+const btnTamper = document.getElementById("btn-tamper");
+const btnPause = document.getElementById("btn-pause");
+const btnCopy = document.getElementById("btn-copy");
+const btnClear = document.getElementById("btn-clear");
+
+const hudFrame = document.getElementById("hud-frame");
+const hudFps = document.getElementById("hud-fps");
+const hudGas = document.getElementById("hud-gas");
+const hudCgas = document.getElementById("hud-cgas");
+const hudBatch = document.getElementById("hud-batch");
+const hudProve = document.getElementById("hud-prove");
+const hudSize = document.getElementById("hud-size");
+const hudRoot = document.getElementById("hud-root");
+
+// Live JIT VM state
+let jit = null;       // WebAssembly.Instance.exports of JIT-compiled doom.polkavm
+let jitMem = null;    // Uint8Array view over jit.memory.buffer
+let wadBytesRef = null;
+let progHashHex = "";
+let wadHashHex = "";
+let frameNum = 0;
+let lastGasUsed = 0;
+let totalGasUsed = 0;
+let frameBgra = new Uint8Array(320 * 200 * 4);
+let stdoutQueue = "";
+const textDecoder = new TextDecoder("utf-8");
+
+let worker = null;
+let workerReady = false;
+let workerBusy = false;
+let paused = false;
+let autoProve = true;
+let lastProofJson = null;
+
+// Rolling batch buffer resized to currentMode().slots
+let batchBuf = new Uint8Array(currentMode().slots * SLOT_BYTES);
+let batchCount = 0;
+let batchStartFrame = 0;
+let batchEndFrame = 0;
+let batchGas = 0;
+let batchTotalGas = 0;
+
+// FPS & raw JIT tic timing
+let fpsFrames = 0;
+let fpsWindowStart = performance.now();
+let ticTimeAccum = 0;
+let ticTimeCount = 0;
+let lastRafTime = 0;
+let ticRemainder = 0;
+
+const heldKeys = new Set();
+
+function ts() {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+
+function fmtGas(g) {
+  if (g >= 1e9) return (g / 1e9).toFixed(2) + "B";
+  if (g >= 1e6) return (g / 1e6).toFixed(2) + "M";
+  if (g >= 1e3) return (g / 1e3).toFixed(1) + "K";
+  return String(Math.round(g));
+}
+
+function appendLog(text, cls = "") {
+  const span = document.createElement("span");
+  span.className = "log-line " + cls;
+  span.textContent = text;
+  consoleEl.appendChild(span);
+  while (consoleEl.childNodes.length > 260) {
+    consoleEl.removeChild(consoleEl.firstChild);
+  }
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function setStatus(label, cls = "") {
+  statusTag.textContent = label;
+  statusTag.className = "status-tag " + cls;
+}
+
+function updateBatchHud() {
+  const state = workerBusy ? "PROVING" : "IDLE";
+  hudBatch.textContent = `${batchCount} / ${currentMode().slots} (${state})`;
+}
+
+function jitTickOnce() {
+  const gBefore = Number(jit.gas.value);
+  const t0 = performance.now();
+  jit.ext_tick();
+  const dt = performance.now() - t0;
+  const gAfter = Number(jit.gas.value);
+  lastGasUsed = Math.max(0, gAfter - gBefore);
+  totalGasUsed = gAfter;
+  frameNum++;
+  ticTimeAccum += dt;
+  ticTimeCount++;
+}
+
+function writeSlotIntoBatch(slotIndex) {
+  const byteOff = slotIndex * SLOT_BYTES;
+  // Copy 64,000 BGRA pixels directly (256,000 bytes)
+  batchBuf.set(frameBgra, byteOff);
+  // Write header metadata + 13 PolkaVM 64-bit registers into trailing u32s
+  const view = new DataView(batchBuf.buffer, byteOff, SLOT_BYTES);
+  const h = HEADER_OFFSET * 4;
+  view.setUint32(h + 0, frameNum >>> 0, true);
+  view.setUint32(h + 4, lastGasUsed >>> 0, true);
+  view.setUint32(h + 8, 320, true);
+  view.setUint32(h + 12, 200, true);
+  view.setUint32(h + 16, totalGasUsed >>> 0, true);
+  view.setUint32(h + 20, Math.floor(totalGasUsed / 4294967296) >>> 0, true);
+  view.setUint32(h + 24, Number(jit.r0.value & 0xffffffffn), true);
+  view.setUint32(h + 28, Number(jit.r1.value & 0xffffffffn), true);
+  for (let r = 0; r < 13; r++) {
+    const v = jit["r" + r].value;
+    view.setUint32(h + 32 + r * 8, Number(v & 0xffffffffn), true);
+    view.setUint32(h + 36 + r * 8, Number((v >> 32n) & 0xffffffffn), true);
+  }
+}
+
+function captureCurrentFrameIntoBatch() {
+  if (!jit) return;
+  const maxSlots = currentMode().slots;
+  if (batchCount < maxSlots) {
+    if (batchCount === 0) {
+      batchStartFrame = frameNum;
+      batchGas = 0;
+    }
+    writeSlotIntoBatch(batchCount);
+    batchCount++;
+    batchEndFrame = frameNum;
+    batchGas += lastGasUsed;
+    batchTotalGas = totalGasUsed;
+  } else {
+    writeSlotIntoBatch(maxSlots - 1);
+    batchEndFrame = frameNum;
+    batchTotalGas = totalGasUsed;
+  }
+  updateBatchHud();
+}
+
+function flushBatchToWorker(kind = "prove_batch") {
+  if (!worker || !workerReady || workerBusy || batchCount === 0) return false;
+  const mode = currentMode();
+  workerBusy = true;
+  if (kind === "tamper_test") setStatus("TAMPER 2^20", "");
+  else if (kind === "zk_sim") setStatus("HVZK SIM...", "");
+  else setStatus("PROVING " + mode.tag, "");
+  updateBatchHud();
+
+  const payload = batchBuf;
+  const count = batchCount;
+  const startF = batchStartFrame;
+  const endF = batchEndFrame;
+  const bGas = batchGas;
+  const tGas = batchTotalGas;
+
+  if (kind === "prove_batch") {
+    batchBuf = new Uint8Array(mode.slots * SLOT_BYTES);
+    batchCount = 0;
+    batchGas = 0;
+    ticsSinceAutoProve = 0;
+    updateBatchHud();
+    worker.postMessage(
+      {
+        type: "prove_batch",
+        mode: mode.id,
+        buffer: payload.buffer,
+        frameCount: count,
+        startFrame: startF,
+        endFrame: endF,
+        batchGas: bGas,
+        totalGas: tGas,
+      },
+      [payload.buffer]
+    );
+  } else {
+    const capped = mode.id === "16" ? 1 : Math.min(count, 13);
+    const copy = payload.slice(0, capped * SLOT_BYTES);
+    worker.postMessage(
+      {
+        type: kind,
+        mode: mode.id,
+        buffer: copy.buffer,
+        frameCount: capped,
+        startFrame: startF,
+        endFrame: endF,
+        batchGas: bGas,
+        totalGas: tGas,
+      },
+      [copy.buffer]
+    );
+  }
+  return true;
+}
+
+function drawFrame() {
+  if (!jit) return;
+  const dst = imgData.data;
+  for (let i = 0; i < 64000; i++) {
+    const o = i << 2;
+    dst[o]     = frameBgra[o + 2]; // R
+    dst[o + 1] = frameBgra[o + 1]; // G
+    dst[o + 2] = frameBgra[o];     // B
+    dst[o + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  if (stdoutQueue.length > 0) {
+    const out = stdoutQueue;
+    stdoutQueue = "";
+    for (const line of out.split("\n")) {
+      if (line.trim().length > 0) appendLog("[DOOM    ] " + line, "log-doom");
+    }
+  }
+  hudFrame.textContent = String(frameNum);
+  if (lastGasUsed > 0) {
+    hudGas.textContent = fmtGas(lastGasUsed);
+    hudGas.title = Math.round(lastGasUsed).toLocaleString() + " gas";
+  }
+  if (totalGasUsed > 0) {
+    hudCgas.textContent = fmtGas(totalGasUsed);
+    hudCgas.title = Math.round(totalGasUsed).toLocaleString() + " cumulative gas";
+  }
+}
+
+function handleProofResult(rep) {
+  const ok = rep.verified && rep.wots_verified;
+  const kbTotal = rep.proof_bytes / 1024;
+  const kbPerFrame = kbTotal / Math.max(1, rep.frame_count);
+  const msPerFrame = rep.prove_ms / Math.max(1, rep.frame_count);
+
+  hudProve.textContent = `${rep.prove_ms.toFixed(0)}ms / ${rep.verify_ms.toFixed(0)}ms`;
+  hudProve.title = `${msPerFrame.toFixed(1)} ms/frame prove, ${rep.wots_ms.toFixed(1)} ms WOTS+C`;
+  hudSize.textContent = `${kbTotal.toFixed(1)}KB (${kbPerFrame.toFixed(1)}KB/f)`;
+  hudRoot.textContent = rep.ligerito_root_hex.slice(0, 14);
+
+  lastProofJson = {
+    engine: "polkavm-v0.39-wasm-jit-doom-1.9",
+    pcs: rep.mode === "24_hvzk" ? "ligerito-v0.9.0-hvzk-2^24-worker"
+       : rep.mode === "20_hvzk" ? "ligerito-v0.9.0-hvzk-2^20-worker"
+       : "ligerito-v0.9.0-blake3-2^20-worker",
+    receipt: "blake3-wots-c-272b",
+    program_hash: progHashHex,
+    wad_hash: wadHashHex,
+    batch_num: rep.batch_num,
+    frames: [rep.start_frame, rep.end_frame],
+    frame_count: rep.frame_count,
+    verified: rep.verified,
+    wots_verified: rep.wots_verified,
+    batch_gas: rep.batch_gas,
+    total_gas: rep.total_gas,
+    audited_claims: rep.audited_claims,
+    proof_bytes: rep.proof_bytes,
+    kb_per_frame: Number(kbPerFrame.toFixed(2)),
+    timings_ms: {
+      prove_total: Number(rep.prove_ms.toFixed(2)),
+      prove_per_frame: Number(msPerFrame.toFixed(2)),
+      verify: Number(rep.verify_ms.toFixed(2)),
+      wots: Number(rep.wots_ms.toFixed(2)),
+    },
+    batch_hash: rep.batch_hash_hex,
+    prev_hash: rep.prev_hash_hex,
+    ligerito_root: rep.ligerito_root_hex,
+    wots_sig_prefix: rep.wots_sig_hex,
+  };
+  btnCopy.disabled = false;
+
+  const isZk = rep.mode === "20_hvzk" || rep.mode === "24_hvzk";
+  const modeLabel = isZk ? `2^${rep.log_size}-HVZK` : `2^${rep.log_size}`;
+  const tag = ok ? (isZk ? "[HVZK  OK]" : "[VERIFIED]") : "[FAILED  ]";
+  appendLog(
+    `${ts()} ${tag} batch=#${String(rep.batch_num).padStart(3, "0")} frames=${rep.start_frame}..${rep.end_frame}(${rep.frame_count}f) poly=${modeLabel} open=${rep.audited_claims} cgas=${fmtGas(rep.total_gas)} prove=${rep.prove_ms.toFixed(0)}ms(${msPerFrame.toFixed(0)}ms/f) ver=${rep.verify_ms.toFixed(0)}ms wots=${rep.wots_ms.toFixed(0)}ms size=${kbTotal.toFixed(1)}KB(${kbPerFrame.toFixed(1)}KB/f)`,
+    ok ? "log-ok" : "log-err"
+  );
+  appendLog(
+    `           root=${rep.ligerito_root_hex.slice(0, 24)}.. batch=${rep.batch_hash_hex.slice(0, 24)}.. prev=${rep.prev_hash_hex.slice(0, 16)}.. wots272=${rep.wots_sig_hex.slice(0, 16)}..`,
+    "log-dim"
+  );
+  setStatus(ok ? (isZk ? `HVZK 2^${rep.log_size} OK` : "VERIFIED 2^20") : "VERIFY ERR", ok ? "ok" : "err");
+}
+
+function setupWorker(pHash, wHash) {
+  try {
+    worker = new Worker("./prover-worker.js", { type: "module" });
+  } catch (e) {
+    appendLog(`${ts()} [WORKER! ] Web Worker unavailable: ${e}`, "log-err");
+    return;
+  }
+  worker.onerror = (ev) => {
+    workerBusy = false;
+    updateBatchHud();
+    appendLog(`${ts()} [WORKER! ] ${ev.message || "worker error"}`, "log-err");
+  };
+  worker.onmessage = (ev) => {
+    const msg = ev.data;
+    if (msg.type === "ready") {
+      workerReady = true;
+      appendLog(`${ts()} [WORKER  ] Ligerito Web Worker ready [2^20 | 2^20 HVZK | 2^24 HVZK] + WOTS+C (0ms main-thread block)`, "log-ok");
+      if (batchCount > 0) flushBatchToWorker("prove_batch");
+    } else if (msg.type === "proof_result") {
+      workerBusy = false;
+      updateBatchHud();
+      handleProofResult(msg.report);
+      if (autoProve && batchCount >= currentMode().slots) {
+        flushBatchToWorker("prove_batch");
+      }
+    } else if (msg.type === "zk_sim_result") {
+      workerBusy = false;
+      updateBatchHud();
+      const s = msg.report;
+      const ok = s.real_verified && s.sim_verified && s.roots_distinct;
+      appendLog(
+        `${ts()} [HVZK SIM] log=2^${s.log_size} real=${s.real_verified ? "PASS" : "FAIL"} sim(0-witness)=${s.sim_verified ? "PASS" : "FAIL"} distinct_roots=${s.roots_distinct ? "YES" : "NO"} rows=(real:${s.real_row_ones_ratio.toFixed(4)} vs sim:${s.sim_row_ones_ratio.toFixed(4)}) yr=(real:${s.real_yr_ones_ratio.toFixed(4)} vs sim:${s.sim_yr_ones_ratio.toFixed(4)}) blind=${s.blinding_overhead_pct.toFixed(1)}% (${(s.elapsed_ms / 1000).toFixed(1)}s)`,
+        ok ? "log-ok" : "log-err"
+      );
+      setStatus(ok ? "HVZK SIM OK" : "SIM FAIL", ok ? "ok" : "err");
+    } else if (msg.type === "tamper_result") {
+      workerBusy = false;
+      updateBatchHud();
+      const tr = msg.report;
+      const allOk = tr.honest_ok && tr.pixel_flip_rejected && tr.statement_flip_rejected && tr.wots_flip_rejected;
+      appendLog(
+        `${ts()} [TAMPER20] honest=${tr.honest_ok ? "PASS" : "FAIL"} | 1bit_pixel_claim=${tr.pixel_flip_rejected ? "REJECTED" : "ACCEPTED!"} | 1bit_statement=${tr.statement_flip_rejected ? "REJECTED" : "ACCEPTED!"} | 1bit_wots_digest=${tr.wots_flip_rejected ? "REJECTED" : "ACCEPTED!"} (${tr.elapsed_ms.toFixed(0)}ms)`,
+        allOk ? "log-ok" : "log-err"
+      );
+      setStatus(allOk ? "3/3 REJECTED" : "TAMPER FAIL", allOk ? "ok" : "err");
+    } else if (msg.type === "error") {
+      workerBusy = false;
+      updateBatchHud();
+      appendLog(`${ts()} [WORKER! ] ${msg.message}`, "log-err");
+      setStatus("WORKER ERR", "err");
+    }
+  };
+  worker.postMessage({ type: "init", programHash: pHash, wadHash: wHash, initialMode: currentMode().id });
+}
+
+function rafLoop(now) {
+  if (!jit) return;
+  if (!paused) {
+    if (lastRafTime === 0) lastRafTime = now;
+    const dt = Math.min(100, now - lastRafTime);
+    lastRafTime = now;
+    ticRemainder += dt;
+
+    let ticked = false;
+    let steps = 0;
+    while (ticRemainder >= TIC_MS && steps < 3) {
+      try {
+        jitTickOnce();
+        captureCurrentFrameIntoBatch();
+        fpsFrames++;
+        ticsSinceAutoProve++;
+        ticRemainder -= TIC_MS;
+        ticked = true;
+        steps++;
+      } catch (e) {
+        paused = true;
+        appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
+        setStatus("TRAP", "err");
+        return;
+      }
+    }
+    if (ticked) {
+      drawFrame();
+      const m = currentMode();
+      if (autoProve && workerReady && !workerBusy && batchCount >= m.slots && ticsSinceAutoProve >= m.every) {
+        flushBatchToWorker("prove_batch");
+      }
+    }
+
+    const elapsed = now - fpsWindowStart;
+    if (elapsed >= 500) {
+      const fps = (fpsFrames * 1000) / elapsed;
+      const avgTic = ticTimeCount > 0 ? ticTimeAccum / ticTimeCount : 0;
+      hudFps.textContent = `${fps.toFixed(1)} FPS (${avgTic.toFixed(1)}ms)`;
+      fpsFrames = 0;
+      fpsWindowStart = now;
+      ticTimeAccum = 0;
+      ticTimeCount = 0;
+    }
+  } else {
+    lastRafTime = now;
+  }
+  window.requestAnimationFrame(rafLoop);
+}
+
+function codeToDoomKey(code) {
+  switch (code) {
+    case "ArrowUp": case "KeyW": return 0xad;
+    case "ArrowDown": case "KeyS": return 0xaf;
+    case "ArrowLeft": case "KeyA": return 0xac;
+    case "ArrowRight": case "KeyD": return 0xae;
+    case "Space": case "KeyE": return 0xa2;
+    case "ControlLeft": case "ControlRight": case "KeyF": case "KeyJ": case "KeyZ": return 0xa3;
+    case "ShiftLeft": case "ShiftRight": return 0x80 + 0x36;
+    case "AltLeft": case "AltRight": return 0x80 + 0x38;
+    case "Enter": case "NumpadEnter": return 13;
+    case "Escape": return 27;
+    case "Tab": return 9;
+    case "Backspace": return 0x7f;
+    case "Digit1": return 49;
+    case "Digit2": return 50;
+    case "Digit3": return 51;
+    case "Digit4": return 52;
+    case "Digit5": return 53;
+    case "Digit6": return 54;
+    case "Digit7": return 55;
+    case "KeyY": return 121;
+    case "KeyN": return 110;
+    case "Equal": return 0x3d;
+    case "Minus": return 0x2d;
+    default: return null;
+  }
+}
+
+function sendKey(doomKey, pressed) {
+  if (!jit) return;
+  try {
+    jit.ext_on_keychange(BigInt(doomKey), pressed ? 1n : 0n);
+  } catch (e) {
+    appendLog(`${ts()} [KEY ERR ] ${e}`, "log-err");
+  }
+}
+
+window.addEventListener("keydown", (ev) => {
+  if (!jit) return;
+  const k = codeToDoomKey(ev.code);
+  if (k === null) return;
+  ev.preventDefault();
+  if (!heldKeys.has(k)) {
+    heldKeys.add(k);
+    sendKey(k, true);
+  }
+});
+
+window.addEventListener("keyup", (ev) => {
+  if (!jit) return;
+  const k = codeToDoomKey(ev.code);
+  if (k === null) return;
+  ev.preventDefault();
+  if (heldKeys.has(k)) {
+    heldKeys.delete(k);
+    sendKey(k, false);
+  }
+});
+
+crtScreen.addEventListener("mousedown", (ev) => {
+  crtScreen.focus();
+  if (!jit) return;
+  if (ev.button === 0) {
+    ev.preventDefault();
+    sendKey(0xa3, true); // Left-click FIRE
+  } else if (ev.button === 2) {
+    ev.preventDefault();
+    sendKey(0xa2, true); // Right-click USE
+  }
+});
+window.addEventListener("mouseup", (ev) => {
+  if (!jit) return;
+  if (ev.button === 0) sendKey(0xa3, false);
+  else if (ev.button === 2) sendKey(0xa2, false);
+});
+crtScreen.addEventListener("contextmenu", (ev) => ev.preventDefault());
+crtScreen.addEventListener("focus", () => { focusHint.textContent = "KEYBOARD ACTIVE"; focusHint.style.color = "#3ac74c"; });
+crtScreen.addEventListener("blur", () => {
+  focusHint.textContent = "CLICK SCREEN TO CAPTURE KEYS";
+  focusHint.style.color = "";
+  for (const k of heldKeys) sendKey(k, false);
+  heldKeys.clear();
+});
+
+// Touch D-pad & action buttons for iPhone / mobile play
+for (const btn of document.querySelectorAll(".touch-btn")) {
+  const key = Number(btn.dataset.key);
+  const press = (ev) => {
+    ev.preventDefault();
+    btn.classList.add("pressed");
+    sendKey(key, true);
+  };
+  const release = (ev) => {
+    ev.preventDefault();
+    btn.classList.remove("pressed");
+    sendKey(key, false);
+  };
+  btn.addEventListener("touchstart", press, { passive: false });
+  btn.addEventListener("touchend", release, { passive: false });
+  btn.addEventListener("touchcancel", release, { passive: false });
+  btn.addEventListener("mousedown", press);
+  btn.addEventListener("mouseup", release);
+  btn.addEventListener("mouseleave", () => {
+    if (btn.classList.contains("pressed")) {
+      btn.classList.remove("pressed");
+      sendKey(key, false);
+    }
+  });
+}
+
+btnProve.addEventListener("click", () => {
+  if (batchCount === 0) captureCurrentFrameIntoBatch();
+  if (!flushBatchToWorker("prove_batch")) {
+    appendLog(`${ts()} [WORKER  ] busy proving previous batch...`, "log-warn");
+  }
+});
+
+btnMode.addEventListener("click", () => {
+  modeIdx = (modeIdx + 1) % MODES.length;
+  const m = currentMode();
+  btnMode.textContent = m.label;
+  btnMode.classList.toggle("active", m.id !== "20");
+  const keep = Math.min(batchCount, m.slots);
+  const nextBuf = new Uint8Array(m.slots * SLOT_BYTES);
+  if (keep > 0) {
+    nextBuf.set(batchBuf.subarray(0, keep * SLOT_BYTES), 0);
+  }
+  batchBuf = nextBuf;
+  batchCount = keep;
+  updateBatchHud();
+  appendLog(`${ts()} [MODE    ] switched to ${m.desc}`, "log-warn");
+});
+
+btnAutoProve.addEventListener("click", () => {
+  autoProve = !autoProve;
+  btnAutoProve.textContent = autoProve ? "AUTO-PROVE: ON" : "AUTO-PROVE: OFF";
+  btnAutoProve.classList.toggle("active", autoProve);
+  appendLog(`${ts()} [CONFIG  ] background auto-prove ${autoProve ? `ENABLED (${currentMode().tag})` : "DISABLED"}`, "log-warn");
+});
+
+btnZkSim.addEventListener("click", () => {
+  if (batchCount === 0) captureCurrentFrameIntoBatch();
+  appendLog(`${ts()} [HVZK SIM] running REAL proof vs ZERO-WITNESS SIMULATOR in background Worker (~5s)...`, "log-warn");
+  if (!flushBatchToWorker("zk_sim")) {
+    appendLog(`${ts()} [WORKER  ] busy proving previous batch — try again when IDLE`, "log-warn");
+  }
+});
+
+btnE1M1.addEventListener("click", async () => {
+  if (!jit) return;
+  btnE1M1.disabled = true;
+  appendLog(`${ts()} [INPUT   ] launching E1M1: HANGAR (New Game -> Knee-Deep in the Dead -> Hurt Me Plenty)`, "log-warn");
+  for (let step = 0; step < 4; step++) {
+    sendKey(13, true);
+    await new Promise((r) => setTimeout(r, 90));
+    sendKey(13, false);
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  btnE1M1.disabled = false;
+  crtScreen.focus();
+});
+
+btnTamper.addEventListener("click", () => {
+  if (batchCount === 0) captureCurrentFrameIntoBatch();
+  if (!flushBatchToWorker("tamper_test")) {
+    appendLog(`${ts()} [WORKER  ] busy proving previous batch...`, "log-warn");
+  }
+});
+
+btnPause.addEventListener("click", () => {
+  paused = !paused;
+  btnPause.textContent = paused ? "RESUME" : "PAUSE";
+  setStatus(paused ? "PAUSED" : "RUNNING 35FPS", paused ? "" : "ok");
+});
+
+btnCopy.addEventListener("click", async () => {
+  if (!lastProofJson) return;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(lastProofJson, null, 2));
+    appendLog(`${ts()} [EXPORT  ] copied batch #${lastProofJson.batch_num} proof JSON to clipboard`, "log-warn");
+  } catch (e) {
+    appendLog(`${ts()} [EXPORT  ] clipboard unavailable: ${e}`, "log-err");
+  }
+});
+
+btnClear.addEventListener("click", () => {
+  consoleEl.textContent = "";
+});
+
+async function fetchWithProgress(url, label) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  bootLog.textContent += `\n  loaded ${label}: ${(buf.length / 1024).toFixed(0)} KB`;
+  return buf;
+}
+
+async function main() {
+  try {
+    bootLog.textContent = "Loading zkdoom_wasm.wasm (PolkaVM->WASM JIT + Ligerito v0.9.0 HVZK)...";
+    await init();
+    bootLog.textContent += "\nFetching 64-bit doom.polkavm (1.0 MB) & doom1.wad (4.1 MB)...";
+    let [progBytes, wadBytes] = await Promise.all([
+      fetchWithProgress("./roms/doom.polkavm", "doom.polkavm"),
+      fetchWithProgress("./roms/doom1.wad", "doom1.wad"),
+    ]);
+    wadBytesRef = wadBytes;
+    progHashHex = blake3_hex("zkdoom-prog", progBytes);
+    wadHashHex = blake3_hex("zkdoom-wad", wadBytes);
+
+    bootLog.textContent += "\nJIT-compiling 165,507 PolkaVM instructions -> WASM 1.0 MVP...";
+    await new Promise((r) => setTimeout(r, 10));
+
+    const tJit = performance.now();
+    let jitWasmBytes = jit_compile_polkavm(progBytes);
+    const jitWasmLen = jitWasmBytes.length;
+    progBytes = null; // release 1 MB immediately (iOS memory hygiene)
+    const jitCompileMs = performance.now() - tJit;
+
+    const tInst = performance.now();
+    const { instance } = await WebAssembly.instantiate(jitWasmBytes, {
+      env: {
+        ecalli(idx) {
+          const a0 = Number(jit.r7.value & 0xffffffffn);
+          const a1 = Number(jit.r8.value & 0xffffffffn);
+          const a2 = Number(jit.r9.value & 0xffffffffn);
+          if (idx === 0) {
+            // ext_output_audio (muted)
+          } else if (idx === 1) {
+            // ext_output_video(addr, width, height) -> extract exact native 320x200 pixels
+            const base = a0 & MEM_MASK;
+            if (a1 === 640 && a2 === 400) {
+              for (let y = 0; y < 200; y++) {
+                const srcRow = base + (y * 2) * 640 * 4;
+                const dstRow = y * 320 * 4;
+                for (let x = 0; x < 320; x++) {
+                  const s = srcRow + (x * 2) * 4;
+                  const d = dstRow + x * 4;
+                  frameBgra[d]     = jitMem[s];
+                  frameBgra[d + 1] = jitMem[s + 1];
+                  frameBgra[d + 2] = jitMem[s + 2];
+                  frameBgra[d + 3] = jitMem[s + 3];
+                }
+              }
+            }
+          } else if (idx === 2) {
+            // ext_rom_read(ptr, off, len)
+            jitMem.set(wadBytesRef.subarray(a1, a1 + a2), a0 & MEM_MASK);
+          } else if (idx === 3) {
+            // ext_rom_size() -> a0
+            jit.r7.value = BigInt(wadBytesRef.length);
+          } else if (idx === 4) {
+            // ext_stdout(buf, len) -> a0
+            const src = a0 & MEM_MASK;
+            stdoutQueue += textDecoder.decode(jitMem.subarray(src, src + a1));
+            jit.r7.value = BigInt(a1);
+          } else {
+            throw new Error("unknown ecalli " + idx);
+          }
+        },
+      },
+    });
+    jitWasmBytes = null; // release 4 MB immediately (iOS memory hygiene)
+    jit = instance.exports;
+    jitMem = new Uint8Array(jit.memory.buffer);
+    const instMs = performance.now() - tInst;
+
+    const tBoot = performance.now();
+    jit.ext_initialize();
+    jitTickOnce();
+    const bootMs = performance.now() - tBoot;
+
+    btnMode.textContent = currentMode().label;
+    hashMeta.textContent = `PROG:${progHashHex.slice(0, 10)} WAD:${wadHashHex.slice(0, 10)}`;
+    appendLog(
+      `${ts()} [JIT MVP ] compiled doom.polkavm -> ${(jitWasmLen / 1024).toFixed(0)}KB WASM 1.0 in ${jitCompileMs.toFixed(0)}ms + init ${instMs.toFixed(0)}ms + DOOM boot ${bootMs.toFixed(0)}ms (cgas=${fmtGas(totalGasUsed)})`,
+      "log-ok"
+    );
+    appendLog(`${ts()} [COMMIT  ] prog_hash=${progHashHex}`, "log-dim");
+    appendLog(`${ts()} [COMMIT  ] wad_hash =${wadHashHex}`, "log-dim");
+
+    bootOverlay.classList.add("hidden");
+    setStatus("JIT 35FPS", "ok");
+    drawFrame();
+    captureCurrentFrameIntoBatch();
+    setupWorker(progHashHex, wadHashHex);
+
+    btnProve.disabled = false;
+    btnMode.disabled = false;
+    btnAutoProve.disabled = false;
+    btnE1M1.disabled = false;
+    btnZkSim.disabled = false;
+    btnTamper.disabled = false;
+    btnPause.disabled = false;
+
+    fpsWindowStart = performance.now();
+    lastRafTime = 0;
+    window.requestAnimationFrame(rafLoop);
+  } catch (e) {
+    bootLog.textContent += `\n\nFATAL: ${e}`;
+    appendLog(`${ts()} [FATAL   ] ${e}`, "log-err");
+    setStatus("BOOT FAIL", "err");
+  }
+}
+
+main();
+</script>
+</body>
+</html>

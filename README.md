@@ -1,61 +1,100 @@
-# `zkDOOM` — Post-Quantum Hash-Only zkJAM Prototype
+# `zkDOOM` — Real 1993 PolkaVM DOOM in Browser WASM + Ligerito PCS & HVZK + BLAKE3 WOTS+C
 
-End-to-end prototype combining **Alley OS PVM2 (`RV64EM`)**, **Ligerito PCS (`v0.9.0`, BLAKE3 default transcript)**, and **`ligerito-wots` (16-way SIMD BLAKE3 WOTS+C)** to execute, prove, sign, and verify real DOOM-style fixed-point game frames in ~1 ms.
+**Live demo:** [https://ligerito.rotko.net/zkdoom](https://ligerito.rotko.net/zkdoom)
 
-Built as a proving ground toward a **full post-quantum, hash-only zkJAM** stack.
+Real 1993 id Software **DOOM Shareware v1.9** (`doom.polkavm` + `doom1.wad`) JIT-compiled from 64-bit **PolkaVM (`RV64EM`) → WebAssembly 1.0 MVP** directly inside the browser at **locked 35 FPS (~295 FPS uncapped)**, streaming **Ligerito (`v0.9.0`, BLAKE3)** polynomial commitments (including true **HVZK + explicit zero-witness simulator**) and **`272 B` BLAKE3 WOTS+C** receipts in a background Web Worker — plus a native Alley OS **PVM2 (`RV64EM`)** execution-trace prover (`pvm2-prover`).
+
+Built as a proving ground toward a **post-quantum, hash-only zkJAM** stack.
 
 ## Architecture
 
+### 1. Browser zkDOOM (`polkavm-wasm-jit` + `zkdoom-wasm` + Web Worker)
+
 ```
-  guests/doom_tic.c (freestanding 16.16 fixed-point C, zero libc, zero FPU)
-         │  clang --target=riscv64-unknown-none-elf -march=rv64em -mabi=lp64e
-         │  + ld.lld --emit-relocs --unique + nub_linker::link_elf
-         ▼
-  Alley PVM2 ProgramBlob (.nubp)
+  doom.polkavm (64-bit PolkaVM v0.39, 165,507 insts, 34,796 BBs) + doom1.wad
          │
-         ├──► pvm2-trace (Alley nub-exec semantics, bit-exact cross-checked!)
-         │        • Per-step RV64EM instruction trace (pc, next_pc, op, regs, imm, mem)
-         │        • 8-byte word-aligned Read-Before-Write memory event log
+         ▼  polkavm-wasm-jit (~31 ms in-browser, zero external deps, pure WASM 1.0 MVP)
+  Native WebAssembly 1.0 Module (16-BB chunks, O(1)-stack trampoline, 32 MB linear mem)
+         │  • Locked 35.0 FPS authentic DOOM ticrate (~3.1 ms/tic = 327 FPS uncapped!)
+         │  • Exact cumulative gas (CGAS) & 13 PolkaVM registers (r0..r12)
+         │  • Bit-exact SHA-256 pixel match vs official PolkaVM interpreter
+         │  • Zero tail-call opcodes -> runs on Chrome, Firefox, and iPhone/iOS Safari
          │
-         ▼
-  pvm2-prover (Ligerito v0.9.0 + GF(2^128) offline memory check + WOTS+C)
-         │  • Step-by-step PVM2 semantic check + PC continuity
-         │  • GF(2^128) multiset grand-product offline memory consistency (W == R)
-         │  • Ligerito PCS commitment + boundary EvalClaims (BLAKE3 Fiat-Shamir)
-         │  • 272 B BLAKE3 WOTS+C checkpoint receipt (~37 µs sign / ~25 µs verify)
-         ▼
-  Verifier: ~1.08 ms (145.3 KB proof + 272 B WOTS+C receipt)
+         ▼  zero-copy ArrayBuffer transfer to background Web Worker (0 ms gameplay stutter)
+  Ligerito v0.9.0 (GF(2^32)/GF(2^128), BLAKE3) + ligerito-wots (272 B BLAKE3 WOTS+C)
+         │  • MODE: 2^16 (1F MOBILE) — ~3 MB RAM, ~155 ms prove, 8 ms verify (iOS default)
+         │  • MODE: 2^20 (16F)       — 16 frames/proof, 145 KB (9.1 KB/f), 22 ms verify
+         │  • MODE: 2^20 HVZK (13F)  — True HVZK (deg-<148 RS row + 8-col GF(2^128) blinding)
+         │  • MODE: 2^24 HVZK (64F)  — Delayed 16.7M-elem HVZK block, 238 KB (3.7 KB/f), 33 ms ver
+         │  • Live [ZK SIMULATOR]    — Real proof vs zero-witness simulate_zk() bit-balance check
+         │  • Live [TAMPER TEST]     — 3x 1-bit forgery attacks rejected in-browser
 ```
 
-## Measured Performance (AMD Ryzen 9 7945HX, plain `cargo run --release`, zero `RUSTFLAGS`)
+> **Honest scope note:** The browser demo proves Ligerito commitments (and HVZK blinding) over the 320×200 framebuffers, PolkaVM register snapshots, and gas/cgas counters (plus `272 B` WOTS+C receipts) — *not* the full ~12M-instruction CPU execution trace per rendered frame yet. Full execution-trace proving is prototyped natively in `crates/pvm2-prover`.
 
-| Workload | PVM2 Cycles | Mem Ops | Trace Poly | Prove Time | Verify Time | Proof Size |
-|---|---:|---:|---:|---:|---:|---:|
-| **Pure `G_Ticker` (10 tics)** (`endpoint 0`) | 4,672 | 1,443 | `2²⁰` (`BinaryElem32`) | **83.7 ms** (pack `0.14 ms`, `GF(2¹²⁸)` mem `0.10 ms`) | **1.16 ms** | 145.2 KB + 272 B |
-| **Full `G_Ticker` + 64×24 Raycaster** (`endpoint 1`) | 62,666 | 7,459 | `2²⁰` (`BinaryElem32`) | **77.0 ms min** (pack `0.53 ms`, `GF(2¹²⁸)` mem `0.47 ms`) | **1.08 ms** | 145.3 KB + 272 B |
+### 2. Native Alley PVM2 Execution Prover (`pvm2-trace` + `pvm2-prover`)
 
-*(Note: `prove_with_evaluations` currently runs a single-threaded `eval_sumcheck` over the lifted `2²⁰` `BinaryElem128` polynomial, accounting for ~65 ms of the ~78 ms; parallelizing `eval_sumcheck` in `ligerito` will bring steady-state frame proving down to ~15–20 ms / **50+ FPS**.)*
+```
+  guests/doom_tic.c (freestanding 16.16 fixed-point C, RV64EM)
+         │  clang -march=rv64em -mabi=lp64e + ld.lld + nub_linker::link_elf
+         ▼
+  pvm2-trace (bit-exact cross-checked vs Alley nub_exec::interp::Interpreter::run)
+         ▼
+  pvm2-prover (Ligerito v0.9.0 + GF(2^128) offline memory W == R + PC-continuity sumcheck + WOTS+C)
+         │  • 80x48 raycaster (68,719 PVM2 cycles, 2^21 poly): 19.3 ms min / 28.4 ms avg (35.2 FPS)
+         │  • Verifier: 1.37 ms (172.1 KB proof + 272 B WOTS+C receipt)
+```
+
+## Measured Benchmarks
+
+### Browser PolkaVM → WASM 1.0 MVP JIT (V8)
+
+| Metric | PolkaVM Interpreter (`musttail`) | **`polkavm-wasm-jit` (WASM 1.0 MVP)** |
+|---|---:|---:|
+| In-browser JIT compile (`doom.polkavm`) | — | **31.8 ms** |
+| DOOM Boot (`ext_initialize`) | 1,760 ms | **82.8 ms** (**21× faster**) |
+| E1M1 Hangar Tick (turning + moving) | 82.8 ms/tic (`12.1 FPS`) | **3.05 ms/tic (`327.9 FPS` uncapped)** |
+| Browser Gameplay Framerate | ~12 FPS | **Locked 35.0 FPS** (0 ms prove stutter) |
+| Frame #1 SHA-256 vs Interpreter | `07f81865...8a20847` | **`07f81865...8a20847` (bit-exact)** |
+
+### Background Web Worker Prover (Single-Threaded WASM `+simd128`, 533 KB `.wasm`)
+
+| Mode | Frames / Proof | Proof Size (Per Frame) | Prove | Verify | WOTS+C (`272 B`) |
+|---|---:|---:|---:|---:|---:|
+| `2^16` (Mobile / iOS default) | 1 | 88.4 KB (`88.4 KB/f`) | 155 ms | 8.0 ms | 2 ms |
+| `2^20` (Desktop default) | 16 | 145.4 KB (`9.09 KB/f`) | 1.92 s (`120 ms/f`) | 22.0 ms (`1.4 ms/f`) | 5 ms |
+| `2^20` True HVZK | 13 | 145.4 KB (`11.2 KB/f`) | ~2.2 s | ~22 ms | 5 ms |
+| `2^24` Delayed HVZK | 64 | 237.7 KB (`3.71 KB/f`) | ~52 s (bg) | 33.0 ms (`0.5 ms/f`) | 5 ms |
 
 ## Workspace Crates
 
-- [`crates/pvm2-trace`](crates/pvm2-trace/) — RV64EM / PVM2 tracer over Alley OS `nub-exec` + `nub-program` + `nub-linker`, cross-checked bit-for-bit against `nub_exec::interp::Interpreter::run`.
-- [`crates/pvm2-prover`](crates/pvm2-prover/) — Ligerito-backed PVM2 prover/verifier with `GF(2^128)` offline memory checking, boundary `EvalClaim`s, cached `Pvm2Prover`, and `ligerito-wots` `FrameReceipt`.
-- [`crates/zkdoom-cli`](crates/zkdoom-cli/) — Compiles `guests/doom_tic.c` → PVM2, cross-checks against `nub-exec`, proves a 10-frame stream, verifies every proof + WOTS+C receipt, and renders the proved 64×24 DOOM viewport straight from verified PVM2 RAM.
-- [`guests/doom_tic.c`](guests/doom_tic.c) — Freestanding C 16.16 fixed-point DOOM engine (`G_Ticker` physics/AI/hitscan + 64×24 fixed-point DDA raycaster) compiled to Alley PVM2.
+- [`crates/polkavm-wasm-jit`](crates/polkavm-wasm-jit/) — Zero-dependency pure-Rust 64-bit PolkaVM v0.39 → WebAssembly 1.0 MVP JIT/AOT compiler.
+- [`crates/zkdoom-wasm`](crates/zkdoom-wasm/) — Browser WASM bundle (`533 KB` uncompressed / `~180 KB` gzipped) exporting `jit_compile_polkavm`, `BatchProver16`, `BatchProver20`, `BatchProver24Zk`, and HVZK simulator / tamper tests.
+- [`crates/pvm2-trace`](crates/pvm2-trace/) — RV64EM / Alley PVM2 tracer over `nub-exec` + `nub-program` + `nub-linker`.
+- [`crates/pvm2-prover`](crates/pvm2-prover/) — Native Ligerito PVM2 trace prover (`GF(2^128)` offline memory `W == R`, `m`-round PC-continuity sumcheck, post-commit bytecode audit, `272 B` WOTS+C).
+- [`crates/zkdoom-cli`](crates/zkdoom-cli/) — Native CLI runner & benchmark.
+- [`web/`](web/) — Brutalist 1993 MS-DOS / CRT frontend (`index.html`, `prover-worker.js`, `roms/`).
 
 ## Quick Start
 
-Requires `clang`, `ld.lld`, and local sibling checkouts of `../ligerito` and `../alley`.
+Requires Rust (`wasm32-unknown-unknown` target + `wasm-bindgen-cli 0.2.129`), and sibling checkouts of `../ligerito`, `../polkavm-latest`, and `../alley` (for native PVM2 crates).
 
 ```bash
-cargo test --release
+# Build 100% client-side browser WASM bundle (iOS-safe, no +tail-call required)
+RUSTFLAGS="-C target-feature=+simd128" cargo build --release --target wasm32-unknown-unknown -p zkdoom-wasm
+wasm-bindgen --target web --out-dir web/pkg target/wasm32-unknown-unknown/release/zkdoom_wasm.wasm
+
+# Serve locally
+python3 -m http.server 8080 --directory web
+
+# Test PolkaVM -> WASM 1.0 MVP JIT compiler
+cargo test --release -p polkavm-wasm-jit
+
+# Native Alley PVM2 trace prover CLI
+cargo test --release -p pvm2-prover
 cargo run --release --bin zkdoom
 ```
 
-## Roadmap to Full zkDOOM & zkJAM
+## License
 
-1. **Parallelize `eval_sumcheck` in `ligerito`** → drop `2²⁰` proving with evaluation claims from `~78 ms` to `~15 ms` (**50+ FPS**).
-2. **Full algebraic AIR / lookup-ALU sumcheck in `pvm2-prover`** — replace prover-side semantic audit with succinct polynomial/lookup verification of every RV64EM opcode & register/RAM grand product inside Ligerito.
-3. **Compile full `doomgeneric` + Shareware `doom1.wad`** to PVM2 via `clang -march=rv64em` + `nub_linker`.
-4. **Live browser zkDOOM** — stream inputs to prover, render frames, and verify `~145 KB` Ligerito proofs + `272 B` WOTS+C receipts in **~1 ms WASM**.
-5. **Formal soundness in Lean 4** — prove PVM2 arithmetization equivalence directly against `alley/spec/Jar/PVM2`.
+Code is MIT licensed. `web/roms/doom1.wad` is id Software's Shareware DOOM v1.9 WAD distributed under [`web/roms/doom-wad-shareware-license.txt`](web/roms/doom-wad-shareware-license.txt).

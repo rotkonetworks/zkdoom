@@ -15,20 +15,34 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use ligerito_wots::{Domain, WotsKeyPair};
-use pvm2_prover::{FrameReceipt, Pvm2Prover, verify_proof};
+use pvm2_prover::{FrameReceipt, Pvm2Prover, verify_proof_with_code};
 use pvm2_trace::{PvmExitReason, compile_c_to_pvm2, execute_and_trace, execute_reference};
 
-const FB_W: usize = 64;
-const FB_H: usize = 24;
-const SHADE_RAMP: &[u8; 9] = b" .:-=+*#@";
+const FB_W: usize = 80;
+const FB_H: usize = 48;
+
+fn shade_char(code: u8) -> char {
+    match code {
+        0 => ' ',
+        1 => '.',
+        2..=3 => ':',
+        4..=5 => '+',
+        6 => '*',
+        7 => '#',
+        10..=15 => '%',
+        20..=25 => 'E',
+        30..=31 => 'M',
+        40 => '!',
+        _ => '@',
+    }
+}
 
 fn render_ascii(fb: &[u8]) {
     println!("+{}+", "-".repeat(FB_W));
-    for y in 0..FB_H {
+    for y in (0..FB_H).step_by(2) {
         print!("|");
         for x in 0..FB_W {
-            let v = (fb[y * FB_W + x] as usize).min(SHADE_RAMP.len() - 1);
-            print!("{}", SHADE_RAMP[v] as char);
+            print!("{}", shade_char(fb[y * FB_W + x]));
         }
         println!("|");
     }
@@ -52,10 +66,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let t_cc = Instant::now();
     let blob = compile_c_to_pvm2(&c_src, &build_dir)?;
+    let nubp_path = repo_root.join("guests/doom_tic.nubp");
+    std::fs::write(&nubp_path, blob.to_bytes())?;
     println!(
-        "  Compiled guest PVM2 : {} bytes code, {} endpoints ({:.1} ms)",
+        "  Compiled guest PVM2 : {} bytes code, {} endpoints -> {} ({:.1} ms)",
         blob.code.len(),
         blob.endpoints.len(),
+        nubp_path.display(),
         t_cc.elapsed().as_secs_f64() * 1e3,
     );
     // Pre-warm Ligerito Reed-Solomon prover config once (2^20 = 4 MB trace)
@@ -90,7 +107,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let proof_logic = prover.prove_trace(&trace_logic)?;
     let t_ver = Instant::now();
-    assert!(verify_proof(&proof_logic), "Ligerito proof failed verification!");
+    assert!(
+        verify_proof_with_code(&proof_logic, &blob.code),
+        "Ligerito proof failed verification!"
+    );
     let dt_ver = t_ver.elapsed();
 
     let kp0 = WotsKeyPair::derive(&[0x42u8; 32], Domain::new([0xD0; 16], 0));
@@ -114,11 +134,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ((1usize << proof_logic.statement.log_size) * 4) as f64 / 1024.0,
     );
     println!(
-        "  Prover breakdown    : pack {:.2} ms | GF(2^128) mem {:.2} ms | Ligerito {:.2} ms | total {:.2} ms",
+        "  Prover breakdown    : pack {:.2} ms | GF(2^128) mem {:.2} ms | PC-ZC {:.2} ms | Ligerito {:.2} ms | total {:.2} ms",
         proof_logic.trace_pack_us as f64 / 1e3,
         proof_logic.mem_check_us as f64 / 1e3,
+        proof_logic.zerocheck_us as f64 / 1e3,
         proof_logic.ligerito_prove_us as f64 / 1e3,
-        (proof_logic.trace_pack_us + proof_logic.mem_check_us + proof_logic.ligerito_prove_us) as f64 / 1e3,
+        (proof_logic.trace_pack_us
+            + proof_logic.mem_check_us
+            + proof_logic.zerocheck_us
+            + proof_logic.ligerito_prove_us) as f64
+            / 1e3,
     );
     println!(
         "  Verify + WOTS+C     : Ligerito verify {:.3} ms ({:.1} KB proof) | WOTS+C sign {:.1} us / verify {:.1} us (272 B)",
@@ -152,7 +177,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let proof_render = prover.prove_trace(&trace_render)?;
     let t_ver_r = Instant::now();
-    assert!(verify_proof(&proof_render), "Ligerito render proof failed verification!");
+    assert!(
+        verify_proof_with_code(&proof_render, &blob.code),
+        "Ligerito render proof failed verification!"
+    );
     let dt_ver_r = t_ver_r.elapsed();
 
     let kp1 = WotsKeyPair::derive(&[0x42u8; 32], Domain::new([0xD0; 16], 1));
@@ -174,13 +202,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sum_frame_ms += f_ms;
 
         let tv = Instant::now();
-        assert!(verify_proof(&pr));
+        assert!(verify_proof_with_code(&pr, &blob.code));
         assert!(rc.verify(&pr));
         best_verify_ms = best_verify_ms.min(tv.elapsed().as_secs_f64() * 1e3);
     }
 
     let total_prove_ms = (proof_render.trace_pack_us
         + proof_render.mem_check_us
+        + proof_render.zerocheck_us
         + proof_render.ligerito_prove_us) as f64
         / 1e3;
     let fps = 1000.0 / (sum_frame_ms / 10.0);
@@ -198,19 +227,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ((1usize << proof_render.statement.log_size) * 4) as f64 / (1024.0 * 1024.0),
     );
     println!(
-        "  Prover breakdown    : pack {:.2} ms | GF(2^128) mem {:.2} ms | Ligerito {:.2} ms | total {:.2} ms",
+        "  Prover breakdown    : pack {:.2} ms | GF(2^128) mem {:.2} ms | PC-ZC {:.2} ms | Ligerito {:.2} ms | total {:.2} ms",
         proof_render.trace_pack_us as f64 / 1e3,
         proof_render.mem_check_us as f64 / 1e3,
+        proof_render.zerocheck_us as f64 / 1e3,
         proof_render.ligerito_prove_us as f64 / 1e3,
         total_prove_ms,
     );
     println!(
-        "  10-frame live stream: min = {:.2} ms | avg = {:.2} ms ({:.1} FPS!) | verify = {:.3} ms ({:.1} KB proof + 272 B WOTS+C)",
+        "  10-frame live stream: min = {:.2} ms | avg = {:.2} ms ({:.1} FPS!) | verify = {:.3} ms ({:.1} KB total + 272 B WOTS+C)",
         best_frame_ms,
         sum_frame_ms / 10.0,
         fps,
         best_verify_ms,
-        proof_render.ligerito_proof_bytes() as f64 / 1024.0,
+        proof_render.total_proof_bytes() as f64 / 1024.0,
     );
     let _ = dt_ver_r;
 
@@ -221,13 +251,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
     println!();
 
-    // Extract proved 64x24 framebuffer straight from verified PVM2 RAM and display it!
+    // Extract proved 80x48 framebuffer straight from verified PVM2 RAM and display it!
     let fb_addr = trace_render.return_value as u32;
     let fb = trace_render
         .read_final_ram(fb_addr, FB_W * FB_H)
         .expect("framebuffer address inside PVM2 RAM");
-    println!("  Proved zkDOOM Frame (64x24 fixed-point raycast from verified PVM2 RAM @ {fb_addr:#x}):");
+    println!("  Proved zkDOOM Frame (80x48 fixed-point raycast from verified PVM2 RAM @ {fb_addr:#x}):");
     render_ascii(fb);
+
+    // Quick verification of stateful interactive endpoints (2=init, 3=step_logic, 4=step_render)
+    let tr_init = execute_and_trace(&blob, 2, [0, 0, 0, 0], None, 2_000_000)?;
+    let tr_step_logic =
+        execute_and_trace(&blob, 3, [0x11, 0, 0, 0], Some(&tr_init.final_ram), 500_000)?;
+    let tr_step_render = execute_and_trace(
+        &blob,
+        4,
+        [0x01, 0, 0, 0],
+        Some(&tr_step_logic.final_ram),
+        2_000_000,
+    )?;
+    let pr_logic = prover.prove_trace(&tr_step_logic)?;
+    let pr_render = prover.prove_trace(&tr_step_render)?;
+    assert!(verify_proof_with_code(&pr_logic, &blob.code));
+    assert!(verify_proof_with_code(&pr_render, &blob.code));
+    println!(
+        "\n--- [3] Stateful Interactive Endpoints (for Browser WASM) ---"
+    );
+    println!(
+        "  step_logic  (ep 3): {} cycles -> 2^{} trace | prove {:.2} ms | proof {:.1} KB",
+        tr_step_logic.steps.len(),
+        pr_logic.statement.log_size,
+        (pr_logic.trace_pack_us + pr_logic.mem_check_us + pr_logic.zerocheck_us + pr_logic.ligerito_prove_us) as f64 / 1e3,
+        pr_logic.total_proof_bytes() as f64 / 1024.0,
+    );
+    println!(
+        "  step_render (ep 4): {} cycles -> 2^{} trace | prove {:.2} ms | proof {:.1} KB",
+        tr_step_render.steps.len(),
+        pr_render.statement.log_size,
+        (pr_render.trace_pack_us + pr_render.mem_check_us + pr_render.zerocheck_us + pr_render.ligerito_prove_us) as f64 / 1e3,
+        pr_render.total_proof_bytes() as f64 / 1024.0,
+    );
 
     Ok(())
 }

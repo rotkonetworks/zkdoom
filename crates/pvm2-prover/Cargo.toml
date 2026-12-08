@@ -5,9 +5,18 @@ edition.workspace = true
 license.workspace = true
 description = "Binary-field PVM2 execution prover & verifier backed by Ligerito PCS and BLAKE3 WOTS+C"
 
+[features]
+default = ["parallel"]
+parallel = ["ligerito/parallel", "pvm2-trace/compiler"]
+
 [dependencies]
-ligerito = { workspace = true, features = ["prover", "parallel", "hardware-accel"] }
+ligerito = { workspace = true, default-features = false, features = ["std", "prover", "hardware-accel"] }
 ligerito-binary-fields = { workspace = true }
 ligerito-merkle = { workspace = true }
 ligerito-wots = { workspace = true }
-pvm2-trace = { workspace = true }
+nub-exec = { workspace = true }
+nub-program = { workspace = true }
+pvm2-trace = { workspace = true, default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }

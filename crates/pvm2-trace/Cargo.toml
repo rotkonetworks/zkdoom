@@ -5,7 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Deterministic RV64EM / PVM2 execution tracer built on Alley OS nub-exec for Ligerito zkVM proving"
 
+[features]
+default = ["compiler"]
+compiler = ["dep:nub-linker"]
+
 [dependencies]
 nub-exec = { workspace = true }
 nub-program = { workspace = true }
-nub-linker = { workspace = true }
+nub-linker = { workspace = true, optional = true }

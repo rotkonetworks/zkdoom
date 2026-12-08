@@ -9,7 +9,9 @@
 //!   never drift from PVM2 consensus execution.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "compiler")]
 use std::path::Path;
+#[cfg(feature = "compiler")]
 use std::process::Command;
 
 use nub_exec::ecall::{EcallHandler, EcallKind, EcallResult};
@@ -338,7 +340,7 @@ fn build_memory_and_regs(
     blob: &ProgramBlob,
     endpoint: u8,
     args: [u64; 4],
-    initial_ram_patch: Option<(u32, &[u8])>,
+    initial_ram_override: Option<&[u8]>,
 ) -> Result<(Regs, CopyingMemory, Vec<u8>), TraceError> {
     let ep = blob
         .endpoints
@@ -346,13 +348,9 @@ fn build_memory_and_regs(
         .ok_or(TraceError::NoSuchEndpoint(endpoint))?;
 
     let mut mem_image = blob.memory_image();
-    if let Some((addr, bytes)) = initial_ram_patch {
-        if let Some(off) = addr.checked_sub(DATA_BASE) {
-            let off = off as usize;
-            if off + bytes.len() <= mem_image.len() {
-                mem_image[off..off + bytes.len()].copy_from_slice(bytes);
-            }
-        }
+    if let Some(override_ram) = initial_ram_override {
+        let copy_len = override_ram.len().min(mem_image.len());
+        mem_image[..copy_len].copy_from_slice(&override_ram[..copy_len]);
     }
 
     let mut mem = CopyingMemory::new();
@@ -505,11 +503,11 @@ pub fn execute_reference(
     blob: &ProgramBlob,
     endpoint: u8,
     args: [u64; 4],
-    initial_ram_patch: Option<(u32, &[u8])>,
+    initial_ram_override: Option<&[u8]>,
     gas_limit: u64,
 ) -> Result<(ExitReason, [u64; 16], u64, Vec<u8>), TraceError> {
     let (mut regs, mut mem, init_img) =
-        build_memory_and_regs(blob, endpoint, args, initial_ram_patch)?;
+        build_memory_and_regs(blob, endpoint, args, initial_ram_override)?;
     let pre = predecode(&blob.code);
     let mut gas = GasCounter::new(gas_limit);
     let mut handler = HaltOnEcall0;
@@ -529,11 +527,11 @@ pub fn execute_and_trace(
     blob: &ProgramBlob,
     endpoint: u8,
     args: [u64; 4],
-    initial_ram_patch: Option<(u32, &[u8])>,
+    initial_ram_override: Option<&[u8]>,
     max_steps: usize,
 ) -> Result<ExecutionTrace, TraceError> {
     let (mut regs, mut mem, init_img) =
-        build_memory_and_regs(blob, endpoint, args, initial_ram_patch)?;
+        build_memory_and_regs(blob, endpoint, args, initial_ram_override)?;
     let pre = predecode(&blob.code);
     let insts = &pre.insts;
     let entry_pc = regs.pc as u32;
@@ -1191,6 +1189,7 @@ pub fn execute_and_trace(
 
 /// Compile a freestanding C source file directly to RV64EM ELF via `clang` + `ld.lld`
 /// and link it into a runnable Alley PVM2 [`ProgramBlob`] via `nub_linker::link_elf`.
+#[cfg(feature = "compiler")]
 pub fn compile_c_to_pvm2(c_source: &Path, work_dir: &Path) -> Result<ProgramBlob, TraceError> {
     std::fs::create_dir_all(work_dir)?;
     let obj = work_dir.join("guest.o");

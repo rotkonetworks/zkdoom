@@ -1,0 +1,9 @@
+[package]
+name = "polkavm-wasm-jit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust PolkaVM v0.39 -> WebAssembly AOT/JIT compiler (runs doom.polkavm at native 35+ FPS in browser)"
+
+[dependencies]
+polkavm-common = { path = "../../../polkavm-latest/crates/polkavm-common", default-features = false, features = ["alloc"] }
