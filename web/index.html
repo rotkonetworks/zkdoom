@@ -558,6 +558,7 @@
     <button id="btn-e1m1" disabled>START E1M1</button>
     <button id="btn-zksim" disabled>ZK SIMULATOR</button>
     <button id="btn-tamper" disabled>TAMPER TEST</button>
+    <button id="btn-fps" disabled>FPS: 35</button>
     <button id="btn-pause" disabled>PAUSE</button>
     <button id="btn-copy" disabled>COPY JSON</button>
   </div>
@@ -676,6 +677,7 @@ const btnAutoProve = document.getElementById("btn-autoprove");
 const btnE1M1 = document.getElementById("btn-e1m1");
 const btnZkSim = document.getElementById("btn-zksim");
 const btnTamper = document.getElementById("btn-tamper");
+const btnFps = document.getElementById("btn-fps");
 const btnPause = document.getElementById("btn-pause");
 const btnCopy = document.getElementById("btn-copy");
 const btnClear = document.getElementById("btn-clear");
@@ -706,6 +708,7 @@ let worker = null;
 let workerReady = false;
 let workerBusy = false;
 let paused = false;
+let uncapFps = false;
 let autoProve = true;
 let lastProofJson = null;
 
@@ -1021,21 +1024,43 @@ function rafLoop(now) {
     ticRemainder += dt;
 
     let ticked = false;
-    let steps = 0;
-    while (ticRemainder >= TIC_MS && steps < 3) {
-      try {
-        jitTickOnce();
-        captureCurrentFrameIntoBatch();
-        fpsFrames++;
-        ticsSinceAutoProve++;
-        ticRemainder -= TIC_MS;
-        ticked = true;
-        steps++;
-      } catch (e) {
-        paused = true;
-        appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
-        setStatus("TRAP", "err");
-        return;
+    if (uncapFps) {
+      const budgetStart = performance.now();
+      let steps = 0;
+      while (steps < 32) {
+        try {
+          jitTickOnce();
+          captureCurrentFrameIntoBatch();
+          fpsFrames++;
+          ticsSinceAutoProve++;
+          ticked = true;
+          steps++;
+        } catch (e) {
+          paused = true;
+          appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
+          setStatus("TRAP", "err");
+          return;
+        }
+        if (performance.now() - budgetStart >= 14) break;
+      }
+      ticRemainder = 0;
+    } else {
+      let steps = 0;
+      while (ticRemainder >= TIC_MS && steps < 3) {
+        try {
+          jitTickOnce();
+          captureCurrentFrameIntoBatch();
+          fpsFrames++;
+          ticsSinceAutoProve++;
+          ticRemainder -= TIC_MS;
+          ticked = true;
+          steps++;
+        } catch (e) {
+          paused = true;
+          appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
+          setStatus("TRAP", "err");
+          return;
+        }
       }
     }
     if (ticked) {
@@ -1232,6 +1257,17 @@ btnTamper.addEventListener("click", () => {
   }
 });
 
+btnFps.addEventListener("click", () => {
+  uncapFps = !uncapFps;
+  ticRemainder = 0;
+  btnFps.textContent = uncapFps ? "FPS: UNCAPPED" : "FPS: 35";
+  btnFps.classList.toggle("active", uncapFps);
+  appendLog(
+    `${ts()} [SPEED   ] ${uncapFps ? "FPS UNCAPPED (benchmark turbo mode — 14ms/rAF burst)" : "FPS LOCKED to authentic 1993 DOOM 35 Hz ticrate"}`,
+    "log-warn"
+  );
+});
+
 btnPause.addEventListener("click", () => {
   paused = !paused;
   btnPause.textContent = paused ? "RESUME" : "PAUSE";
@@ -1367,6 +1403,7 @@ async function main() {
     btnE1M1.disabled = false;
     btnZkSim.disabled = false;
     btnTamper.disabled = false;
+    btnFps.disabled = false;
     btnPause.disabled = false;
 
     fpsWindowStart = performance.now();
