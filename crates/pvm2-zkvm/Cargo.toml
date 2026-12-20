@@ -1,0 +1,17 @@
+[package]
+name = "pvm2-zkvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sound Ligerito-backed zkVM for PVM2 (RV64EM subset): every step constrained, no spot checks"
+
+[dependencies]
+ligerito = { workspace = true, default-features = false, features = ["std", "prover", "parallel", "hardware-accel"] }
+ligerito-binary-fields = { workspace = true }
+nub-exec = { workspace = true }
+nub-program = { workspace = true }
+rayon = "1"
+nub-linker = { workspace = true }
+
+[dev-dependencies]
+pvm2-trace = { workspace = true }

@@ -13,9 +13,17 @@ path = "src/main.rs"
 name = "zkdoom-bench"
 path = "src/bench.rs"
 
+[[bin]]
+name = "zkdoom-real"
+path = "src/real.rs"
+
 [dependencies]
 pvm2-trace = { workspace = true }
 pvm2-prover = { workspace = true }
+pvm2-zkvm = { path = "../pvm2-zkvm" }
+nub-exec = { workspace = true }
+nub-program = { workspace = true }
+nub-linker = { workspace = true }
 polkavm-wasm-jit = { path = "../polkavm-wasm-jit" }
 ligerito = { workspace = true }
 ligerito-binary-fields = { workspace = true }

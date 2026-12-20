@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/pvm2-trace",
     "crates/pvm2-prover",
+    "crates/pvm2-zkvm",
     "crates/polkavm-wasm-jit",
     "crates/zkdoom-cli",
     "crates/zkdoom-wasm",

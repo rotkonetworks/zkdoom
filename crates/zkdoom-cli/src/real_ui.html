@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zkDOOM (Real Full-Step PVM2/Ligerito zkVM)</title>
+<style>
+  :root {
+    --bg: #0c0d10;
+    --panel: #151820;
+    --border: #2a2f3d;
+    --fg: #e6e8ee;
+    --muted: #8b93a7;
+    --accent: #f59e0b;
+    --ok: #22c55e;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px; }
+  h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: 0.04em; }
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: rgba(34, 197, 94, 0.14);
+    border: 1px solid rgba(34, 197, 94, 0.45);
+    color: var(--ok);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .warn {
+    margin: 10px 0 18px;
+    padding: 10px 12px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 6px;
+    font-size: 12px;
+    color: #fcd34d;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(320px, 640px) 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  canvas {
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    display: block;
+    image-rendering: pixelated;
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  button {
+    font: inherit;
+    font-size: 12px;
+    padding: 7px 11px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: #1d2230;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.key.on {
+    background: rgba(245, 158, 11, 0.22);
+    border-color: var(--accent);
+    color: #fde68a;
+  }
+  button.primary {
+    width: 100%;
+    margin-top: 12px;
+    padding: 11px;
+    font-weight: 700;
+    background: #d97706;
+    border-color: #f59e0b;
+    color: #0b0c0e;
+  }
+  button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  .bar-bg {
+    width: 100%;
+    height: 10px;
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 10px 0 12px;
+  }
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--ok);
+    transition: width 0.2s linear;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    font-size: 12px;
+  }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; word-break: break-all; }
+  .err { color: var(--err); font-size: 12px; margin-top: 8px; }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>zkDOOM &mdash; REAL EXECUTION PROVER</h1>
+  <div class="badge">100% FULL-STEP SOUND RV64EM/PVM2 zkVM (ZERO SPOT CHECKS)</div>
+  <div class="warn">
+    Honest warning: every single executed PVM2 instruction of real 1993 Doom (<code>doomgeneric</code> + <code>doom1.wad</code>)
+    is arithmetized, checked by multiset memory/ROM/page arguments, and bound to Ligerito PCS.
+    Expect <strong>~9&ndash;10 minutes per single 35 Hz tic</strong> (~480k instructions in ~30 segments).
+    The canvas only updates after <code>vm::verify_run</code> passes on the entire segment chain.
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <canvas id="screen" width="320" height="200"></canvas>
+      <div class="keys" id="keys"></div>
+      <button id="step" class="primary">STEP &amp; PROVE 1 REAL DOOM TIC</button>
+    </div>
+
+    <div class="panel">
+      <div style="font-size:12px;color:var(--muted);">STATUS: <strong id="status" style="color:var(--fg)">loading</strong></div>
+      <div class="bar-bg"><div id="bar" class="bar-fill"></div></div>
+      <dl>
+        <dt>Verified tic</dt><dd id="tic">0</dd>
+        <dt>Segments</dt><dd id="segs">0 / 0</dd>
+        <dt>Instructions</dt><dd id="steps">0 / 0</dd>
+        <dt>Prove time</dt><dd id="prove">-</dd>
+        <dt>Verify time</dt><dd id="verify">-</dd>
+        <dt>Effective speed</dt><dd id="hz">-</dd>
+        <dt>Proof size</dt><dd id="bytes">-</dd>
+        <dt>Verified hash</dt><dd id="hash">-</dd>
+        <dt>Keymask</dt><dd id="mask">0x0</dd>
+        <dt>Export</dt><dd><a href="/api/frame.ppm" download="verified_doom_frame.ppm">frame.ppm</a></dd>
+      </dl>
+      <div id="err" class="err"></div>
+    </div>
+  </div>
+</div>
+<script>
+const KEY_BITS = [
+  [0, "UP"], [1, "DOWN"], [2, "LEFT"], [3, "RIGHT"],
+  [4, "FIRE"], [5, "USE"], [6, "STRAFE L"], [7, "STRAFE R"],
+  [8, "ENTER"], [9, "ESC"], [10, "RUN"]
+];
+let keymask = 0;
+const keysEl = document.getElementById("keys");
+const maskEl = document.getElementById("mask");
+for (const [bit, label] of KEY_BITS) {
+  const b = document.createElement("button");
+  b.className = "key";
+  b.textContent = label;
+  b.onclick = () => {
+    keymask ^= (1 << bit);
+    b.classList.toggle("on", (keymask & (1 << bit)) !== 0);
+    maskEl.textContent = "0x" + keymask.toString(16);
+  };
+  keysEl.appendChild(b);
+}
+
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
+let lastTic = -1;
+
+async function refreshFrame() {
+  const res = await fetch("/api/frame.rgb", { cache: "no-store" });
+  if (!res.ok) return;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length !== 320 * 200 * 3) return;
+  const img = ctx.createImageData(320, 200);
+  for (let i = 0, j = 0; i < buf.length; i += 3, j += 4) {
+    img.data[j] = buf[i];
+    img.data[j + 1] = buf[i + 1];
+    img.data[j + 2] = buf[i + 2];
+    img.data[j + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    if (!res.ok) return;
+    const s = await res.json();
+    document.getElementById("status").textContent = s.status;
+    document.getElementById("tic").textContent = s.tic;
+    document.getElementById("segs").textContent = `${s.seg_done} / ${s.seg_total}`;
+    document.getElementById("steps").textContent = `${s.steps_done.toLocaleString()} / ${s.steps_total.toLocaleString()}`;
+    document.getElementById("prove").textContent = s.prove_ms ? `${(s.prove_ms / 1000).toFixed(2)} s` : "-";
+    document.getElementById("verify").textContent = s.verify_ms ? `${(s.verify_ms / 1000).toFixed(2)} s` : "-";
+    document.getElementById("hz").textContent = s.hz ? `${s.hz.toFixed(1)} inst/s` : "-";
+    document.getElementById("bytes").textContent = s.proof_bytes ? `${(s.proof_bytes / 1048576).toFixed(2)} MiB` : "-";
+    document.getElementById("hash").textContent = s.frame_hash ? `0x${s.frame_hash}` : "-";
+    document.getElementById("err").textContent = s.last_error || "";
+    const pct = s.steps_total > 0 ? Math.min(100, (100 * s.steps_done) / s.steps_total) : 0;
+    document.getElementById("bar").style.width = pct.toFixed(1) + "%";
+    document.getElementById("step").disabled = s.status === "proving" || s.status === "verifying";
+    if (s.tic !== lastTic) {
+      lastTic = s.tic;
+      await refreshFrame();
+    }
+  } catch (e) {
+    document.getElementById("err").textContent = String(e);
+  }
+}
+
+document.getElementById("step").onclick = async () => {
+  const res = await fetch(`/api/step?mask=${keymask}`, { method: "POST" });
+  if (!res.ok) {
+    document.getElementById("err").textContent = await res.text();
+  }
+  poll();
+};
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

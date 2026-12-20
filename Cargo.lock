@@ -749,6 +749,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pvm2-zkvm"
+version = "0.1.0"
+dependencies = [
+ "ligerito",
+ "ligerito-binary-fields",
+ "nub-exec",
+ "nub-linker",
+ "nub-program",
+ "pvm2-trace",
+ "rayon",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1216,9 +1229,13 @@ dependencies = [
  "ligerito",
  "ligerito-binary-fields",
  "ligerito-wots",
+ "nub-exec",
+ "nub-linker",
+ "nub-program",
  "polkavm-wasm-jit",
  "pvm2-prover",
  "pvm2-trace",
+ "pvm2-zkvm",
  "rand",
 ]
 
