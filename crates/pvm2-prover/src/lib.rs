@@ -762,12 +762,24 @@ impl Pvm2Prover {
 
     /// Prove a PVM2 [`ExecutionTrace`] reusing cached Ligerito prover configs.
     pub fn prove_trace(&mut self, trace: &ExecutionTrace) -> Result<Pvm2Proof, ProverError> {
+        self.prove_trace_inner(trace, true)
+    }
+
+    /// Cheating-prover entry point for soundness testing: skips every prover-side sanity
+    /// check (semantics, PC continuity, memory consistency) and forges `W == R`.
+    /// A sound verifier must reject any proof of a corrupted trace produced this way.
+    #[doc(hidden)]
+    pub fn prove_trace_unchecked(&mut self, trace: &ExecutionTrace) -> Result<Pvm2Proof, ProverError> {
+        self.prove_trace_inner(trace, false)
+    }
+
+    fn prove_trace_inner(&mut self, trace: &ExecutionTrace, checked: bool) -> Result<Pvm2Proof, ProverError> {
         if trace.steps.is_empty() {
             return Err(ProverError::EmptyTrace);
         }
 
         let t_pack = Timer::start();
-        for (i, s) in trace.steps.iter().enumerate() {
+        for (i, s) in trace.steps.iter().enumerate().filter(|_| checked) {
             if i + 1 < trace.steps.len() && s.next_pc != trace.steps[i + 1].pc {
                 return Err(ProverError::SemanticViolation {
                     step: s.step,
@@ -831,7 +843,11 @@ impl Pvm2Prover {
         mem_fs.absorb_bytes(b"zkdoom-mem-final", &mem_final_hash);
         let alpha = mem_fs.get_challenge::<BinaryElem128>();
         let gamma = mem_fs.get_challenge::<BinaryElem128>();
-        let (mem_w, mem_r) = check_offline_memory(trace, alpha, gamma)?;
+        let (mem_w, mem_r) = if checked {
+            check_offline_memory(trace, alpha, gamma)?
+        } else {
+            (0, 0) // forged: the verifier only compares these two prover-supplied numbers
+        };
         let mem_check_us = t_mem.elapsed_us();
 
         let statement = PublicStatement {
@@ -851,7 +867,17 @@ impl Pvm2Prover {
         };
 
         let t_zc = Timer::start();
-        let pc_zerocheck = prove_pc_zerocheck(&statement, &trace.steps);
+        let pc_zerocheck = if checked {
+            prove_pc_zerocheck(&statement, &trace.steps)
+        } else {
+            // Forged: the zero-check's final evaluation is never tied to the committed
+            // columns, so a cheater runs it over a patched copy with perfect continuity.
+            let mut patched = trace.steps.clone();
+            for i in 0..patched.len().saturating_sub(1) {
+                patched[i].next_pc = patched[i + 1].pc;
+            }
+            prove_pc_zerocheck(&statement, &patched)
+        };
         let zerocheck_us = t_zc.elapsed_us();
 
         let config = self.config_for(log_size);
@@ -1105,5 +1131,105 @@ mod tests {
         proof.statement.return_value ^= 1;
         assert!(!verify_proof_with_code(&proof, &blob.code));
         assert!(!receipt.verify(&proof));
+    }
+
+    /// Cheating-prover soundness harness.
+    ///
+    /// Takes an honest trace, corrupts exactly ONE row in a way that keeps that row locally
+    /// self-consistent where possible, proves it with every prover-side check bypassed, and
+    /// requires the verifier to reject. A sound zkVM verifier rejects 100% of these.
+    #[test]
+    #[ignore = "soundness target: fails until every row is constrained (run with --ignored)"]
+    fn cheating_prover_single_row_mutations_rejected() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let blob =
+            compile_c_to_pvm2(&root.join("guests/doom_tic.c"), &root.join("target/test-guest"))
+                .expect("compile doom_tic.c");
+        let honest = execute_and_trace(&blob, 0, [5, 0x11, 0, 0], None, 200_000).expect("trace");
+        let mut prover = Pvm2Prover::new();
+
+        // Sanity: the unchecked path still produces accepted proofs for honest traces.
+        let p = prover.prove_trace_unchecked(&honest).expect("prove honest");
+        assert!(verify_proof_with_code(&p, &blob.code), "honest unchecked proof must verify");
+
+        type Mutator = fn(&mut ExecutionTrace, usize) -> bool;
+        let is_load = |op| matches!(op, OpKind::Lb | OpKind::Lh | OpKind::Lw | OpKind::Ld | OpKind::Lbu | OpKind::Lhu | OpKind::Lwu);
+        let _ = is_load;
+        let kinds: [(&str, Mutator); 6] = [
+            // ALU output wrong (e.g. damage += 1000)
+            ("alu_result", |t, i| {
+                let s = &mut t.steps[i];
+                if s.rd == 0 || !matches!(s.op, OpKind::Add | OpKind::Addi | OpKind::Sub | OpKind::Xor | OpKind::And | OpKind::Or | OpKind::Addw | OpKind::Addiw) { return false; }
+                s.rd_val ^= 1;
+                true
+            }),
+            // Loaded value forged, row stays locally consistent (rd == mem_val)
+            ("load_value", |t, i| {
+                let s = &mut t.steps[i];
+                if s.rd == 0 || !matches!(s.op, OpKind::Ld | OpKind::Lw | OpKind::Lwu) { return false; }
+                s.mem_val ^= 1;
+                s.rd_val ^= 1;
+                true
+            }),
+            // Register read forged (rs1 != last written value), row recomputed consistently
+            ("register_read", |t, i| {
+                let s = &mut t.steps[i];
+                if s.rd == 0 || s.op != OpKind::Addi { return false; }
+                s.rs1_val ^= 1 << 7;
+                s.rd_val = s.rs1_val.wrapping_add(s.imm as i64 as u64);
+                true
+            }),
+            // Executed a different instruction than the bytecode says (imm changed)
+            ("instruction_fetch", |t, i| {
+                let s = &mut t.steps[i];
+                if s.rd == 0 || s.op != OpKind::Addi { return false; }
+                s.imm ^= 4;
+                s.rd_val = s.rs1_val.wrapping_add(s.imm as i64 as u64);
+                true
+            }),
+            // Stored value differs from what is later read back
+            ("store_value", |t, i| {
+                let s = &mut t.steps[i];
+                if !matches!(s.op, OpKind::Sd | OpKind::Sw) { return false; }
+                s.mem_val ^= 1;
+                s.rs2_val ^= 1;
+                true
+            }),
+            // Claimed output not what the trace computed
+            ("return_value", |t, i| {
+                if i != t.steps.len() / 2 { return false; }
+                t.return_value ^= 1;
+                t.final_regs[0] ^= 1;
+                true
+            }),
+        ];
+
+        let mut total_accepted = 0;
+        for (name, mutate) in kinds {
+            let mut tried = 0;
+            let mut accepted = 0;
+            let n = honest.steps.len();
+            let stride = (n / 400).max(1);
+            for i in (0..n).step_by(stride) {
+                if tried >= 24 { break; }
+                let mut t = honest.clone();
+                if !mutate(&mut t, i) { continue; }
+                tried += 1;
+                let proof = prover.prove_trace_unchecked(&t).expect("prove forged");
+                if verify_proof_with_code(&proof, &blob.code) {
+                    accepted += 1;
+                }
+            }
+            eprintln!("{name:<18} forged={tried:>3}  ACCEPTED={accepted:>3}  rejected={:>3}", tried - accepted);
+            assert!(tried > 0, "{name}: no eligible rows");
+            total_accepted += accepted;
+        }
+        eprintln!("trace steps = {}", honest.steps.len());
+        assert_eq!(total_accepted, 0, "verifier accepted forged executions — not sound");
     }
 }
