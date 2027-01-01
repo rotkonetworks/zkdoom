@@ -17,7 +17,11 @@
 #include <signal.h>
 
 _Noreturn static void pvm_trap(void) {
+#if defined(__riscv) && (__riscv_xlen == 32)
+    for (;;) __asm__ volatile("ebreak");
+#else
     for (;;) __asm__ volatile(".word 0x0000000b");
+#endif
 }
 _Noreturn void __pvm_assert_fail(void) { pvm_trap(); }
 _Noreturn void abort(void) { pvm_trap(); }
@@ -54,6 +58,53 @@ void *realloc(void *p, size_t n) {
 /* Word-at-a-time memory routines: every guest instruction is proven, so byte loops are
  * ~8x more expensive than they need to be. no_builtin stops clang turning these loops
  * back into calls to themselves. */
+#if defined(__riscv) && (__riscv_xlen == 32)
+typedef uint32_t pvm_word;
+#define PVM_WORD_ALIGN 3u
+#define PVM_WORD_BYTES 4u
+__attribute__((no_builtin)) void *memcpy(void *d, const void *s, size_t n) {
+    unsigned char *dd = d;
+    const unsigned char *ss = s;
+    if ((((unsigned long)dd ^ (unsigned long)ss) & PVM_WORD_ALIGN) == 0) {
+        while (n && ((unsigned long)dd & PVM_WORD_ALIGN)) { *dd++ = *ss++; n--; }
+        pvm_word *dw = (pvm_word *)dd;
+        const pvm_word *sw = (const pvm_word *)ss;
+        for (; n >= 16; n -= 16, dw += 4, sw += 4) {
+            pvm_word a = sw[0], b = sw[1], c = sw[2], e = sw[3];
+            dw[0] = a; dw[1] = b; dw[2] = c; dw[3] = e;
+        }
+        for (; n >= PVM_WORD_BYTES; n -= PVM_WORD_BYTES) *dw++ = *sw++;
+        dd = (unsigned char *)dw;
+        ss = (const unsigned char *)sw;
+    }
+    while (n--) *dd++ = *ss++;
+    return d;
+}
+__attribute__((no_builtin)) void *memmove(void *d, const void *s, size_t n) {
+    unsigned char *dd = d;
+    const unsigned char *ss = s;
+    if (dd == ss || n == 0) return d;
+    if (dd < ss || dd >= ss + n) return memcpy(d, s, n);
+    if ((((unsigned long)dd ^ (unsigned long)ss) & PVM_WORD_ALIGN) == 0) {
+        while (n && ((unsigned long)(dd + n) & PVM_WORD_ALIGN)) { n--; dd[n] = ss[n]; }
+        while (n >= PVM_WORD_BYTES) { n -= PVM_WORD_BYTES; *(pvm_word *)(dd + n) = *(const pvm_word *)(ss + n); }
+    }
+    while (n) { n--; dd[n] = ss[n]; }
+    return d;
+}
+__attribute__((no_builtin)) void *memset(void *d, int c, size_t n) {
+    unsigned char *dd = d;
+    while (n && ((unsigned long)dd & PVM_WORD_ALIGN)) { *dd++ = (unsigned char)c; n--; }
+    pvm_word v = (unsigned char)c;
+    v |= v << 8; v |= v << 16;
+    pvm_word *dw = (pvm_word *)dd;
+    for (; n >= 16; n -= 16, dw += 4) { dw[0] = v; dw[1] = v; dw[2] = v; dw[3] = v; }
+    for (; n >= PVM_WORD_BYTES; n -= PVM_WORD_BYTES) *dw++ = v;
+    dd = (unsigned char *)dw;
+    while (n--) *dd++ = (unsigned char)c;
+    return d;
+}
+#else
 typedef unsigned long long pvm_w64;
 __attribute__((no_builtin)) void *memcpy(void *d, const void *s, size_t n) {
     unsigned char *dd = d;
@@ -98,6 +149,7 @@ __attribute__((no_builtin)) void *memset(void *d, int c, size_t n) {
     while (n--) *dd++ = (unsigned char)c;
     return d;
 }
+#endif
 int memcmp(const void *a, const void *b, size_t n) {
     const unsigned char *x = a, *y = b;
     for (; n; n--, x++, y++)
@@ -323,8 +375,13 @@ enum { F_MEM = 1, F_SINK = 2, F_CON = 3 };
 static struct pvm_file f_stdin = { 0, 0, 0, F_SINK }, f_stdout = { 0, 0, 0, F_CON }, f_stderr = { 0, 0, 0, F_CON };
 FILE *stdin = &f_stdin, *stdout = &f_stdout, *stderr = &f_stderr;
 
+#ifdef RV32I_EXTERNAL_IWAD
+extern const unsigned char *rv32i_iwad_ptr;
+extern size_t rv32i_iwad_len;
+#else
 extern const unsigned char pvm_iwad[];
 extern const unsigned char pvm_iwad_end[];
+#endif
 static struct pvm_file files[8];
 
 FILE *fopen(const char *path, const char *mode) {
@@ -333,7 +390,11 @@ FILE *fopen(const char *path, const char *mode) {
     if (mode[0] == 'r' && !strcasecmp(base, "doom1.wad")) {
         for (int i = 0; i < 8; i++) {
             if (!files[i].kind) {
+#ifdef RV32I_EXTERNAL_IWAD
+                files[i] = (struct pvm_file){ rv32i_iwad_ptr, rv32i_iwad_len, 0, F_MEM };
+#else
                 files[i] = (struct pvm_file){ pvm_iwad, (size_t)(pvm_iwad_end - pvm_iwad), 0, F_MEM };
+#endif
                 return &files[i];
             }
         }

@@ -1,0 +1,22 @@
+[package]
+name = "zkdoom-rv32i-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Real 1993 DOOM + freestanding DOOM logic executing and proving pure RV32IM on BitZ-native ligerito-vm in multi-threaded browser WASM"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+wasm-parallel = ["ligerito-vm/parallel", "wasm-bindgen-rayon"]
+
+[dependencies]
+ligerito-vm = { workspace = true }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-rayon = { version = "1.3", features = ["no-bundler"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+js-sys = "0.3"

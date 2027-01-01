@@ -1,0 +1,528 @@
+//! Browser WASM & native host for running pure RV32I DOOM guests on `ligerito-vm`.
+//!
+//! Zero WASM is ever proved: both guests (`doom_rv32i.elf` and `doom_logic_rv32i.elf`)
+//! are pure little-endian RV32IM ELF32 binaries decoded by `ligerito-vm`.
+//! - `LigeritoVmDoom`: runs real 1993 DOOM (`doomgeneric` + `doom1.wad`) on `FastMachine`
+//!   using exact RV32IM opcode semantics and `Instr::gas_cost()` accounting.
+//! - `LigeritoVmLogicProver`: runs one stateful DOOM game-logic tic (`doom_logic_rv32i.elf`)
+//!   and produces + verifies a full sound BitZ-native packed RV32IM proof
+//!   (`prove_vm_bitz` + `verify_vm_bitz`).
+
+use ligerito_vm::{
+    prove_vm_bitz_with_rate, simulate, verify_vm_bitz, AdmissionPolicy, FastMachine, Program,
+};
+use wasm_bindgen::prelude::*;
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-parallel"))]
+pub use wasm_bindgen_rayon::init_thread_pool;
+
+const RAM_BASE: u32 = 0x0010_0000;
+const FB_W: usize = 320;
+const FB_H: usize = 200;
+const FB_LEN: usize = FB_W * FB_H;
+const DEFAULT_MAX_DATA_MEMSZ: usize = 32 * 1024 * 1024;
+const INIT_MAX_CYCLES: u64 = 2_000_000_000;
+const TIC_MAX_CYCLES: u64 = 500_000_000;
+const LOGIC_STACK_WORDS: usize = 32; // 128 bytes of stack headroom for doom_step_logic
+const LOGIC_MAX_CYCLES: usize = 65_536;
+
+#[inline]
+fn now_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    }
+}
+
+#[inline]
+fn align_up(v: usize, align: usize) -> usize {
+    (v + align - 1) & !(align - 1)
+}
+
+/// Statistics returned from a single real 1993 DOOM tic on `ligerito-vm`.
+#[wasm_bindgen]
+#[derive(Clone, Debug)]
+pub struct TickStats {
+    pub ms: f64,
+    pub cycles: f64,
+    pub gas: f64,
+    pub alu_gas: f64,
+    pub branch_gas: f64,
+    pub ram_gas: f64,
+    pub muldiv_gas: f64,
+    pub out_of_gas: bool,
+    pub frame_hash: u32,
+}
+
+/// Real 1993 DOOM (`doomgeneric` + `doom1.wad`) executing pure RV32IM on `ligerito_vm::FastMachine`.
+#[wasm_bindgen]
+pub struct LigeritoVmDoom {
+    program: Program,
+    machine: FastMachine,
+    /// Reusable pre-tic RAM backup populated only when a finite `gas_limit` is active.
+    backup_ram: Vec<u32>,
+    sp_init: u32,
+    fb_ptr: u32,
+    colors_ptr: u32,
+    console_ptr: u32,
+    console_len_ptr: u32,
+    rgba: Vec<u8>,
+    pub init_ms: f64,
+    pub init_cycles: f64,
+    pub init_gas: f64,
+    pub init_alu_gas: f64,
+    pub init_branch_gas: f64,
+    pub init_ram_gas: f64,
+    pub init_muldiv_gas: f64,
+    pub total_gas: f64,
+    pub total_cycles: f64,
+    pub total_tics: u32,
+    pub peak_tic_gas: f64,
+    pub code_instrs: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[wasm_bindgen]
+impl LigeritoVmDoom {
+    #[wasm_bindgen(constructor)]
+    pub fn new(elf_bytes: &[u8], wad_bytes: &[u8]) -> Result<LigeritoVmDoom, JsValue> {
+        Self::new_inner(elf_bytes, wad_bytes).map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn tick(&mut self, keymask: u32) -> Result<TickStats, JsValue> {
+        self.tick_with_gas_limit_inner(keymask, u64::MAX)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn tick_with_gas_limit(&mut self, keymask: u32, gas_limit: f64) -> Result<TickStats, JsValue> {
+        let limit = if !gas_limit.is_finite() || gas_limit <= 0.0 || gas_limit >= (u64::MAX as f64) {
+            u64::MAX
+        } else {
+            gas_limit as u64
+        };
+        self.tick_with_gas_limit_inner(keymask, limit)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn rgba_bytes(&self) -> Vec<u8> {
+        self.rgba.clone()
+    }
+
+    pub fn console_tail(&self) -> String {
+        let Ok(len) = self.machine.read_u32(self.console_len_ptr) else {
+            return String::new();
+        };
+        let n = (len as usize).min(4096);
+        let Ok(buf) = self.machine.read_bytes(self.console_ptr, n) else {
+            return String::new();
+        };
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+}
+
+impl LigeritoVmDoom {
+    pub fn new_inner(elf_bytes: &[u8], wad_bytes: &[u8]) -> Result<Self, String> {
+        let (program, segs) = Program::from_elf_segments(elf_bytes, DEFAULT_MAX_DATA_MEMSZ)
+            .map_err(|e| format!("from_elf_segments: {e}"))?;
+
+        let mut max_data_end = RAM_BASE as usize;
+        for seg in &segs {
+            let end = (seg.vaddr as usize)
+                .checked_add(seg.memsz)
+                .ok_or_else(|| "segment end overflow".to_string())?;
+            if end > max_data_end {
+                max_data_end = end;
+            }
+        }
+        let iwad_addr = align_up(max_data_end + 4096, 4096);
+        let min_ram_end = align_up(iwad_addr + wad_bytes.len() + 2 * 1024 * 1024, 4096);
+        let ram_bytes = (min_ram_end - RAM_BASE as usize).max(24 * 1024 * 1024);
+        let sp_init = ((RAM_BASE as usize) + ram_bytes - 16) as u32;
+
+        let mut machine = FastMachine::new(RAM_BASE, ram_bytes);
+        machine
+            .load_segments(&segs)
+            .map_err(|e| format!("load_segments: {e}"))?;
+        machine
+            .write_bytes(iwad_addr as u32, wad_bytes)
+            .map_err(|e| format!("write IWAD: {e}"))?;
+
+        machine.regs = [0u32; 32];
+        machine.regs[2] = sp_init;
+        machine.regs[10] = 0; // cmd = zk_init
+        machine.regs[11] = iwad_addr as u32;
+        machine.regs[12] = wad_bytes.len() as u32;
+        machine.pc = program.entry_pc;
+
+        let t0 = now_ms();
+        let res = machine
+            .run_until_halt(&program, INIT_MAX_CYCLES)
+            .map_err(|e| format!("zk_init error: {e}"))?;
+        let init_ms = now_ms() - t0;
+        if !res.halted {
+            return Err(format!("zk_init did not halt within {INIT_MAX_CYCLES} cycles"));
+        }
+
+        let info_ptr = machine.regs[10];
+        let fb_ptr = machine
+            .read_u32(info_ptr)
+            .map_err(|e| format!("read fb_ptr: {e}"))?;
+        let colors_ptr = machine
+            .read_u32(info_ptr + 4)
+            .map_err(|e| format!("read colors_ptr: {e}"))?;
+        let width = machine
+            .read_u32(info_ptr + 8)
+            .map_err(|e| format!("read width: {e}"))?;
+        let height = machine
+            .read_u32(info_ptr + 12)
+            .map_err(|e| format!("read height: {e}"))?;
+        let console_ptr = machine
+            .read_u32(info_ptr + 16)
+            .map_err(|e| format!("read console_ptr: {e}"))?;
+        let console_len_ptr = machine
+            .read_u32(info_ptr + 20)
+            .map_err(|e| format!("read console_len_ptr: {e}"))?;
+
+        let code_instrs = program.instrs.len() as u32;
+        let mut this = Self {
+            program,
+            machine,
+            backup_ram: Vec::new(),
+            sp_init,
+            fb_ptr,
+            colors_ptr,
+            console_ptr,
+            console_len_ptr,
+            rgba: vec![255u8; FB_LEN * 4],
+            init_ms,
+            init_cycles: res.cycles as f64,
+            init_gas: res.gas_used as f64,
+            init_alu_gas: res.alu_gas as f64,
+            init_branch_gas: res.branch_gas as f64,
+            init_ram_gas: res.ram_gas as f64,
+            init_muldiv_gas: res.muldiv_gas as f64,
+            total_gas: res.gas_used as f64,
+            total_cycles: res.cycles as f64,
+            total_tics: 0,
+            peak_tic_gas: 0.0,
+            code_instrs,
+            width,
+            height,
+        };
+        this.refresh_rgba()?;
+        Ok(this)
+    }
+
+    pub fn tick_inner(&mut self, keymask: u32) -> Result<TickStats, String> {
+        self.tick_with_gas_limit_inner(keymask, u64::MAX)
+    }
+
+    pub fn tick_with_gas_limit_inner(
+        &mut self,
+        keymask: u32,
+        gas_limit: u64,
+    ) -> Result<TickStats, String> {
+        if gas_limit < u64::MAX {
+            if self.backup_ram.len() != self.machine.ram.len() {
+                self.backup_ram.resize(self.machine.ram.len(), 0);
+            }
+            self.backup_ram.copy_from_slice(&self.machine.ram);
+        }
+
+        self.machine.regs = [0u32; 32];
+        self.machine.regs[2] = self.sp_init;
+        self.machine.regs[10] = 1; // cmd = zk_tic
+        self.machine.regs[11] = keymask;
+        self.machine.pc = self.program.entry_pc;
+
+        let t0 = now_ms();
+        let res = self
+            .machine
+            .run_until_halt_with_gas(&self.program, TIC_MAX_CYCLES, gas_limit)
+            .map_err(|e| format!("zk_tic error: {e}"))?;
+        let ms = now_ms() - t0;
+        if !res.halted {
+            return Err(format!("zk_tic did not halt within {TIC_MAX_CYCLES} cycles"));
+        }
+        if res.out_of_gas {
+            // Restore pre-tic RAM so raising the budget later resumes cleanly without corruption.
+            self.machine.ram.copy_from_slice(&self.backup_ram);
+            return Ok(TickStats {
+                ms,
+                cycles: res.cycles as f64,
+                gas: res.gas_used as f64,
+                alu_gas: res.alu_gas as f64,
+                branch_gas: res.branch_gas as f64,
+                ram_gas: res.ram_gas as f64,
+                muldiv_gas: res.muldiv_gas as f64,
+                out_of_gas: true,
+                frame_hash: 0,
+            });
+        }
+        let tic_gas = res.gas_used as f64;
+        self.total_gas += tic_gas;
+        self.total_cycles += res.cycles as f64;
+        self.total_tics += 1;
+        if tic_gas > self.peak_tic_gas {
+            self.peak_tic_gas = tic_gas;
+        }
+        let frame_hash = self.machine.regs[10];
+        self.refresh_rgba()?;
+        Ok(TickStats {
+            ms,
+            cycles: res.cycles as f64,
+            gas: tic_gas,
+            alu_gas: res.alu_gas as f64,
+            branch_gas: res.branch_gas as f64,
+            ram_gas: res.ram_gas as f64,
+            muldiv_gas: res.muldiv_gas as f64,
+            out_of_gas: false,
+            frame_hash,
+        })
+    }
+
+    pub fn rgba_slice(&self) -> &[u8] {
+        &self.rgba
+    }
+
+    fn refresh_rgba(&mut self) -> Result<(), String> {
+        let fb_start = (self.fb_ptr - self.machine.ram_base) as usize;
+        let col_start = (self.colors_ptr - self.machine.ram_base) as usize;
+        let fb_words = FB_LEN / 4;
+        let fb_wi = fb_start >> 2;
+        let col_wi = col_start >> 2;
+        if fb_wi + fb_words > self.machine.ram.len() || col_wi + 256 > self.machine.ram.len() {
+            return Err("framebuffer or palette out of RAM bounds".into());
+        }
+        let ram = &self.machine.ram;
+        // Build 256 RGBA entries from DOOM's little-endian `struct color { b, g, r, a }`.
+        let mut pal = [[0u8; 4]; 256];
+        for i in 0..256 {
+            let w = ram[col_wi + i];
+            let b = (w & 0xff) as u8;
+            let g = ((w >> 8) & 0xff) as u8;
+            let r = ((w >> 16) & 0xff) as u8;
+            pal[i] = [r, g, b, 255];
+        }
+        let out = &mut self.rgba;
+        for w_idx in 0..fb_words {
+            let word = ram[fb_wi + w_idx];
+            let base = w_idx * 16;
+            let p0 = pal[(word & 0xff) as usize];
+            let p1 = pal[((word >> 8) & 0xff) as usize];
+            let p2 = pal[((word >> 16) & 0xff) as usize];
+            let p3 = pal[((word >> 24) & 0xff) as usize];
+            out[base..base + 4].copy_from_slice(&p0);
+            out[base + 4..base + 8].copy_from_slice(&p1);
+            out[base + 8..base + 12].copy_from_slice(&p2);
+            out[base + 12..base + 16].copy_from_slice(&p3);
+        }
+        Ok(())
+    }
+}
+
+/// Statistics returned by a real full-step `ligerito-vm` proof over `doom_logic_rv32i.elf`.
+#[wasm_bindgen]
+#[derive(Clone, Debug)]
+pub struct LogicProofStats {
+    pub ok: bool,
+    pub tics_proved: u32,
+    pub log_inv_rate: u8,
+    pub cycles: u32,
+    pub num_cycles_padded: u32,
+    pub gas_used: u32,
+    pub num_instrs: u32,
+    pub log1: u32,
+    pub log2: u32,
+    pub proof_bytes: u32,
+    pub prove_ms: f64,
+    pub verify_ms: f64,
+    pub state_hash: u32,
+    pub px: i32,
+    pub py: i32,
+    pub angle: u32,
+    pub ammo: i32,
+    pub kills: u32,
+}
+
+/// Stateful RV32I DOOM game-logic prover backed directly by `ligerito_vm::prove_vm` + `verify_vm`.
+#[wasm_bindgen]
+pub struct LigeritoVmLogicProver {
+    program: Program,
+    ram: Vec<(u32, u32)>,
+    sp_init: u32,
+    state_addr: u32,
+}
+
+#[wasm_bindgen]
+impl LigeritoVmLogicProver {
+    #[wasm_bindgen(constructor)]
+    pub fn new(logic_elf_bytes: &[u8]) -> Result<LigeritoVmLogicProver, JsValue> {
+        Self::new_inner(logic_elf_bytes).map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn step_and_prove(
+        &mut self,
+        input_mask: u32,
+        hvzk: bool,
+        experimental: bool,
+    ) -> Result<LogicProofStats, JsValue> {
+        self.step_and_prove_batch_inner(input_mask, 1, hvzk, experimental, 3)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn step_and_prove_batch(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<LogicProofStats, JsValue> {
+        self.step_and_prove_batch_inner(input_mask, num_tics, false, experimental, log_inv_rate)
+            .map_err(|e| JsValue::from_str(&e))
+    }
+}
+
+impl LigeritoVmLogicProver {
+    pub fn new_inner(logic_elf_bytes: &[u8]) -> Result<Self, String> {
+        let (program, mut ram) = Program::from_elf_with_ram(logic_elf_bytes)
+            .map_err(|e| format!("logic from_elf_with_ram: {e}"))?;
+        let max_addr = ram.iter().map(|&(a, _)| a).max().unwrap_or(RAM_BASE);
+        let stack_base = align_up((max_addr as usize) + 4, 16) as u32;
+        for i in 0..LOGIC_STACK_WORDS {
+            ram.push((stack_base + (i as u32) * 4, 0));
+        }
+        let sp_init = stack_base + (LOGIC_STACK_WORDS as u32) * 4;
+        // G_STATE sits right after SIN_Q12 (0x104 bytes) + E1M1_MAP (0x100 bytes) at 0x0010_0204.
+        let state_addr = 0x0010_0204u32;
+        Ok(Self {
+            program,
+            ram,
+            sp_init,
+            state_addr,
+        })
+    }
+
+    pub fn measure_cycles(&self, input_mask: u32) -> Result<(u64, u64, u32), String> {
+        self.measure_cycles_batch(input_mask, 1)
+    }
+
+    pub fn measure_cycles_batch(
+        &self,
+        input_mask: u32,
+        num_tics: u32,
+    ) -> Result<(u64, u64, u32), String> {
+        let tics = num_tics.clamp(1, 64);
+        let mut fm = FastMachine::new(RAM_BASE, 0x1000);
+        for &(a, v) in &self.ram {
+            fm.write_u32(a, v).map_err(|e| format!("write: {e}"))?;
+        }
+        fm.regs[2] = self.sp_init;
+        fm.regs[10] = input_mask;
+        fm.regs[11] = tics;
+        fm.pc = self.program.entry_pc;
+        let res = fm
+            .run_until_halt(&self.program, LOGIC_MAX_CYCLES as u64)
+            .map_err(|e| format!("measure run: {e}"))?;
+        if !res.halted {
+            return Err(format!("doom_step_logic(tics={tics}) did not halt within {LOGIC_MAX_CYCLES} cycles"));
+        }
+        Ok((res.cycles, res.gas_used, fm.regs[10]))
+    }
+
+    pub fn step_and_prove_inner(
+        &mut self,
+        input_mask: u32,
+        hvzk: bool,
+        experimental: bool,
+    ) -> Result<LogicProofStats, String> {
+        self.step_and_prove_batch_inner(input_mask, 1, hvzk, experimental, 3)
+    }
+
+    pub fn step_and_prove_batch_inner(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        _hvzk: bool,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<LogicProofStats, String> {
+        let tics = num_tics.clamp(1, 64);
+        let rate = log_inv_rate.clamp(1, 3) as usize;
+        let (raw_cycles, _, _) = self.measure_cycles_batch(input_mask, tics)?;
+        let num_cycles_padded = (raw_cycles as usize).next_power_of_two().max(64);
+        let mut init_regs = [0u32; 32];
+        init_regs[2] = self.sp_init;
+        init_regs[10] = input_mask;
+        init_regs[11] = tics;
+
+        let (stmt, _trace) = simulate(
+            &self.program,
+            num_cycles_padded,
+            init_regs,
+            self.ram.clone(),
+            0x0020_0000,
+            &[],
+            u32::MAX,
+        )
+        .map_err(|e| format!("simulate: {e}"))?;
+
+        let policy = if experimental {
+            AdmissionPolicy::Release100
+        } else {
+            AdmissionPolicy::Release128
+        };
+        let grind_bits = 12;
+
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate(&self.program, &stmt, policy, grind_bits, rate)
+            .map_err(|e| format!("prove_vm_bitz_with_rate: {e}"))?;
+        let prove_ms = now_ms() - t0;
+
+        let t1 = now_ms();
+        let ok = verify_vm_bitz(&self.program, &stmt, &proof, policy)
+            .map_err(|e| format!("verify_vm_bitz: {e}"))?;
+        let verify_ms = now_ms() - t1;
+
+        if ok {
+            self.ram = stmt.expected_public_final_ram.clone();
+        }
+        let read_field = |off: u32| -> u32 {
+            self.ram
+                .iter()
+                .find(|&&(a, _)| a == self.state_addr + off)
+                .map(|&(_, v)| v)
+                .unwrap_or(0)
+        };
+
+        Ok(LogicProofStats {
+            ok,
+            tics_proved: tics,
+            log_inv_rate: proof.log_inv_rate,
+            cycles: raw_cycles as u32,
+            num_cycles_padded: num_cycles_padded as u32,
+            gas_used: stmt.expected_gas_used,
+            num_instrs: self.program.instrs.len() as u32,
+            log1: proof.log1,
+            log2: proof.log2,
+            proof_bytes: proof.approx_byte_size() as u32,
+            prove_ms,
+            verify_ms,
+            state_hash: stmt.expected_final_regs[10],
+            px: read_field(4) as i32,
+            py: read_field(8) as i32,
+            angle: read_field(12),
+            ammo: read_field(20) as i32,
+            kills: read_field(24),
+        })
+    }
+}

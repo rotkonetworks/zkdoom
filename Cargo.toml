@@ -7,6 +7,7 @@ members = [
     "crates/polkavm-wasm-jit",
     "crates/zkdoom-cli",
     "crates/zkdoom-wasm",
+    "crates/zkdoom-rv32i-wasm",
 ]
 
 [workspace.package]
@@ -19,6 +20,7 @@ license = "MIT"
 ligerito = { path = "../ligerito/ligerito" }
 ligerito-binary-fields = { path = "../ligerito/ligerito-binary-fields" }
 ligerito-merkle = { path = "../ligerito/ligerito-merkle" }
+ligerito-vm = { path = "../ligerito/ligerito-vm", default-features = false }
 ligerito-wots = { path = "../ligerito/ligerito-wots" }
 
 # Alley OS / JAR PVM2 execution & ELF->PVM2 linker
