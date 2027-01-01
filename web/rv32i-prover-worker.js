@@ -31,8 +31,24 @@ self.onmessage = async (e) => {
       }
 
       prover = new mod.LigeritoVmLogicProver(new Uint8Array(msg.logicElfBytes));
+      // WebGPU first: bind a resident prover when the build has it and the
+      // browser exposes an adapter; any failure keeps the CPU fallback.
+      let backend = "cpu";
+      if (!msg.disableWebGpu && typeof prover.init_webgpu === "function") {
+        try {
+          if (await prover.init_webgpu()) backend = "webgpu";
+        } catch (gpuErr) {
+          console.warn("[prover-worker] init_webgpu failed, CPU fallback:", gpuErr);
+        }
+      }
       initialized = true;
-      self.postMessage({ type: "ready", threads: actualThreads });
+      self.postMessage({
+        type: "ready",
+        threads: actualThreads,
+        webgpu: backend === "webgpu",
+        backend,
+        adapter: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : backend,
+      });
       return;
     }
 
@@ -44,14 +60,19 @@ self.onmessage = async (e) => {
       const numTics = Math.max(1, Math.min(64, Math.floor(Number(msg.numTics) || 1)));
       const logInvRate = Math.max(1, Math.min(3, Math.floor(Number(msg.logInvRate) || 1)));
       const t0 = performance.now();
-      const s = typeof prover.step_and_prove_batch === "function"
-        ? prover.step_and_prove_batch(msg.inputMask >>> 0, numTics, experimental, logInvRate)
-        : prover.step_and_prove(msg.inputMask >>> 0, false, experimental);
+      // Async path prefers the resident WebGPU prover (CPU fallback inside);
+      // the sync batch path is only used by pre-WebGPU builds.
+      const s = typeof prover.step_and_prove_batch_async === "function"
+        ? await prover.step_and_prove_batch_async(msg.inputMask >>> 0, numTics, experimental, logInvRate)
+        : typeof prover.step_and_prove_batch === "function"
+          ? prover.step_and_prove_batch(msg.inputMask >>> 0, numTics, experimental, logInvRate)
+          : prover.step_and_prove(msg.inputMask >>> 0, false, experimental);
       const totalWallMs = performance.now() - t0;
       self.postMessage({
         type: "proved",
         reqId: msg.reqId,
         experimental,
+        backend: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : "cpu",
         stats: {
           ok: Boolean(s.ok),
           tics_proved: s.tics_proved || numTics,

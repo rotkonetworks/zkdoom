@@ -1,14 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "crates/pvm2-trace",
-    "crates/pvm2-prover",
-    "crates/pvm2-zkvm",
-    "crates/polkavm-wasm-jit",
-    "crates/zkdoom-cli",
-    "crates/zkdoom-wasm",
-    "crates/zkdoom-rv32i-wasm",
-]
+members = ["crates/zkdoom-rv32i-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,21 +8,8 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-# Ligerito post-quantum hash-only proving & WOTS+C stack
-ligerito = { path = "../ligerito/ligerito" }
-ligerito-binary-fields = { path = "../ligerito/ligerito-binary-fields" }
-ligerito-merkle = { path = "../ligerito/ligerito-merkle" }
+# BitZ-native RV32IM zkVM — the only proving stack this repo uses.
 ligerito-vm = { path = "../ligerito/ligerito-vm", default-features = false }
-ligerito-wots = { path = "../ligerito/ligerito-wots" }
-
-# Alley OS / JAR PVM2 execution & ELF->PVM2 linker
-nub-exec = { path = "../alley/nub/nub-exec" }
-nub-program = { path = "../alley/nub/nub-program" }
-nub-linker = { path = "../alley/nub/nub-linker" }
-
-# Local crates
-pvm2-trace = { path = "crates/pvm2-trace" }
-pvm2-prover = { path = "crates/pvm2-prover" }
 
 [profile.release]
 opt-level = 3

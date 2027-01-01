@@ -3,1910 +3,1315 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>ZKDOOM // PolkaVM v0.39 + Ligerito PCS 2^20 + BLAKE3 WOTS+C</title>
+<title>zkdoom — rv32im / ligerito-vm</title>
 <style>
   :root {
-    --bg: #080808;
-    --panel: #151412;
-    --bevel-hi: #3c3934;
-    --bevel-lo: #040404;
-    --border: #2a2824;
-    --text: #cfc8b8;
-    --muted: #7c766b;
-    --red: #c42b1c;
-    --red-bright: #e0422d;
-    --amber: #d69c2f;
-    --green: #3ac74c;
-    --mono: "Courier New", "Lucida Console", "Liberation Mono", ui-monospace, monospace;
+    --bg: #0b0c0e;
+    --surface: #111317;
+    --border: #232730;
+    --rule: #1a1e25;
+    --text: #d6dae0;
+    --muted: #7b8494;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --err: #f85149;
+    --accent: #8ab4f8;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   }
-
-  * {
-    box-sizing: border-box;
-    border-radius: 0 !important;
-  }
-
+  * { box-sizing: border-box; }
   html, body {
     margin: 0;
-    padding: 0;
     background: var(--bg);
     color: var(--text);
     font-family: var(--mono);
-    font-size: 13px;
-    line-height: 1.4;
-    -webkit-font-smoothing: none;
-    overflow-x: hidden;
-  }
-
-  .shell {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 10px 14px 20px;
-  }
-
-  .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    background: #1a1816;
-    border-top: 2px solid var(--bevel-hi);
-    border-left: 2px solid var(--bevel-hi);
-    border-right: 2px solid var(--bevel-lo);
-    border-bottom: 2px solid var(--bevel-lo);
-    padding: 6px 10px;
-    margin-bottom: 10px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .brand-title {
-    color: var(--red-bright);
-    font-weight: 700;
-    font-size: 16px;
-    letter-spacing: 2px;
-  }
-
-  .brand-sub {
-    color: var(--muted);
-    font-size: 11px;
-    letter-spacing: 0.4px;
-  }
-
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     font-size: 12px;
-    white-space: nowrap;
-  }
-
-  .status-tag {
-    padding: 1px 6px;
-    background: #0a0a0a;
-    border: 1px solid var(--border);
-    color: var(--amber);
-    font-weight: 700;
-    letter-spacing: 1px;
-  }
-  .status-tag.ok { color: var(--green); border-color: #214a26; }
-  .status-tag.err { color: var(--red-bright); border-color: #5c1912; }
-
-  a {
-    color: var(--amber);
-    text-decoration: none;
-  }
-  a:hover {
-    text-decoration: underline;
-    color: var(--text);
-  }
-
-  .crt-frame {
-    background: #141311;
-    border-top: 2px solid var(--bevel-hi);
-    border-left: 2px solid var(--bevel-hi);
-    border-right: 2px solid var(--bevel-lo);
-    border-bottom: 2px solid var(--bevel-lo);
-    padding: 10px;
-  }
-
-  .crt-screen {
-    position: relative;
-    background: #000;
-    border: 2px solid #040404;
-    outline: 1px solid #2b2925;
-    width: 100%;
-    max-width: 640px;
-    margin: 0 auto;
-    aspect-ratio: 16 / 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    cursor: crosshair;
-  }
-
-  .crt-screen:focus {
-    outline: 1px solid var(--red);
-  }
-
-  #doom-canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #000;
-  }
-
-  .crt-screen::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0) 0px,
-      rgba(0, 0, 0, 0) 2px,
-      rgba(0, 0, 0, 0.14) 3px,
-      rgba(0, 0, 0, 0.14) 4px
-    );
-    pointer-events: none;
-  }
-
-  .boot-overlay {
-    position: absolute;
-    inset: 0;
-    background: #000;
-    color: #b8b2a6;
-    padding: 18px 20px;
-    font-size: 13px;
-    overflow-y: auto;
-    z-index: 2;
-    white-space: pre-wrap;
-  }
-  .boot-overlay.hidden {
-    display: none;
-  }
-  .boot-banner {
-    background: #7c1810;
-    color: #f0e6d2;
-    padding: 2px 8px;
-    font-weight: 700;
-    display: inline-block;
-    margin-bottom: 10px;
-    letter-spacing: 1px;
-  }
-
-  .keys-strip {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 7px;
-    padding-top: 6px;
-    border-top: 1px solid #24221e;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .keys-strip kbd {
-    background: #0a0a09;
-    border: 1px solid #35322c;
-    color: var(--text);
-    padding: 0 4px;
-    font-family: var(--mono);
-    font-size: 11px;
-  }
-
-  .cmd-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 10px;
-  }
-
-  button {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-    color: var(--text);
-    background: #22201d;
-    border-top: 2px solid #48443d;
-    border-left: 2px solid #48443d;
-    border-right: 2px solid #090908;
-    border-bottom: 2px solid #090908;
-    padding: 5px 8px;
-    cursor: pointer;
-  }
-  button:hover:not(:disabled) {
-    background: #2c2925;
-    color: #fff;
-  }
-  button:active:not(:disabled) {
-    border-top: 2px solid #090908;
-    border-left: 2px solid #090908;
-    border-right: 2px solid #48443d;
-    border-bottom: 2px solid #48443d;
-    background: #191715;
-  }
-  button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  button.primary {
-    background: #6e1710;
-    border-top-color: #a83226;
-    border-left-color: #a83226;
-    border-right-color: #260604;
-    border-bottom-color: #260604;
-    color: #f7efe6;
-  }
-  button.primary:hover:not(:disabled) {
-    background: #881d14;
-  }
-  button.active {
-    background: #1a3b1f;
-    border-top-color: #367840;
-    border-left-color: #367840;
-    color: #8bf099;
-  }
-
-  /* 4x2 flat beveled DOOM status HUD */
-  .hud-strip {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1px;
-    background: #040404;
-    border-top: 2px solid var(--bevel-hi);
-    border-left: 2px solid var(--bevel-hi);
-    border-right: 2px solid var(--bevel-lo);
-    border-bottom: 2px solid var(--bevel-lo);
-    margin-top: 10px;
-  }
-
-  .hud-cell {
-    background: #171614;
-    padding: 5px 8px;
+    line-height: 1.45;
     font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
   }
-
-  .hud-label {
-    font-size: 10px;
-    color: var(--muted);
-    letter-spacing: 0.7px;
-    text-transform: uppercase;
+  .page {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 18px 20px 28px;
   }
-
-  .hud-val {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--text);
-    margin-top: 1px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .hud-val.red { color: var(--red-bright); }
-  .hud-val.green { color: var(--green); }
-  .hud-val.amber { color: var(--amber); }
-
-  .console-wrap {
-    margin-top: 10px;
-    background: #141311;
-    border-top: 2px solid var(--bevel-hi);
-    border-left: 2px solid var(--bevel-hi);
-    border-right: 2px solid var(--bevel-lo);
-    border-bottom: 2px solid var(--bevel-lo);
-  }
-
-  .console-head {
+  header {
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    background: #1e1c19;
-    border-bottom: 1px solid #040404;
-    padding: 4px 10px;
-    font-size: 11px;
-    letter-spacing: 0.8px;
-    color: var(--amber);
-    font-weight: 700;
+    align-items: baseline;
+    gap: 16px;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
   }
-
-  .console-head-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  header h1 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+  header h1 span {
     color: var(--muted);
     font-weight: 400;
   }
-
-  .console-head button {
-    padding: 2px 7px;
-    font-size: 10px;
+  nav {
+    display: flex;
+    gap: 14px;
+    font-size: 12px;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  .console-head-tabs {
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 642px) minmax(300px, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  .screen-wrap {
+    position: relative;
+    border: 1px solid var(--border);
+    background: #000;
+    line-height: 0;
+  }
+  canvas#screen {
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    display: block;
+    background: #000;
+  }
+  #oog-banner {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 12, 14, 0.8);
+    color: var(--err);
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    pointer-events: none;
+  }
+  #oog-banner.active { display: flex; }
+
+  .toolbar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .tab-btn {
-    padding: 2px 8px;
-    font-size: 11px;
-    background: #141311;
-    color: var(--muted);
-    border-top: 1px solid #35322c;
-    border-left: 1px solid #35322c;
-    border-right: 1px solid #040404;
-    border-bottom: 1px solid #040404;
-  }
-  .tab-btn.active {
-    background: #050505;
-    color: var(--amber);
-    border-top-color: var(--amber);
-  }
-
-  #readme-pane {
-    display: none;
-    background: #050505;
-    color: #c8c1b0;
-    height: 205px;
-    overflow-y: auto;
-    padding: 10px 12px;
-    font-size: 12px;
-    line-height: 1.5;
-  }
-  #readme-pane.visible {
-    display: block;
-  }
-  #readme-pane h3 {
-    margin: 8px 0 3px;
-    font-size: 12px;
-    color: var(--red-bright);
-    letter-spacing: 1px;
-    text-transform: uppercase;
-  }
-  #readme-pane h3:first-child {
-    margin-top: 0;
-  }
-  #readme-pane p, #readme-pane ul {
-    margin: 0 0 6px;
-  }
-  #readme-pane ul {
-    padding-left: 18px;
-  }
-  #readme-pane code {
-    color: var(--amber);
-  }
-  #readme-pane .hl-ok {
-    color: var(--green);
-  }
-
-  #proof-console {
-    background: #050505;
-    color: #bfb8a8;
-    height: 205px;
-    overflow-y: auto;
-    padding: 8px 10px;
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    white-space: pre-wrap;
-    word-break: break-all;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .log-line { display: block; }
-  .log-ok { color: var(--green); }
-  .log-err { color: var(--red-bright); }
-  .log-warn { color: var(--amber); }
-  .log-dim { color: var(--muted); }
-  .log-doom { color: #a8a296; }
-
-  .spec-foot {
     margin-top: 10px;
-    padding: 7px 10px;
-    background: #100f0e;
-    border: 1px solid #24221e;
+  }
+  .toolbar .sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 4px;
+  }
+  .lbl {
     font-size: 11px;
     color: var(--muted);
+  }
+  #status {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--rule);
+    font-size: 11px;
+    color: var(--muted);
+    white-space: pre-wrap;
+    min-height: 1.45em;
+  }
+
+  .side {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 14px 16px;
+  }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .sec-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .divider {
+    border: 0;
+    border-top: 1px solid var(--rule);
+    margin: 14px 0;
+  }
+
+  .badge {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .badge.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.35); }
+  .badge.oog { color: var(--err); border-color: rgba(248, 81, 73, 0.35); }
+  .badge.proving { color: var(--warn); border-color: rgba(210, 153, 34, 0.35); }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  button, select {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 8px;
+    cursor: pointer;
+    line-height: 1.25;
+  }
+  button:hover, select:hover {
+    color: var(--text);
+    border-color: #3a414e;
+  }
+  button.active {
+    color: var(--text);
+    background: #1a1f28;
+    border-color: #4b5565;
+  }
+  button.active-green {
+    color: var(--ok);
+    background: rgba(63, 185, 80, 0.08);
+    border-color: rgba(63, 185, 80, 0.45);
+  }
+  select {
+    color: var(--text);
+    background: var(--bg);
+    padding: 3px 6px;
+  }
+  select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .param-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .param {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .kv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    margin: 0;
+  }
+  .kv dt, .kv dd {
+    margin: 0;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--rule);
+    font-size: 11px;
+  }
+  .kv dt { color: var(--muted); padding-right: 12px; }
+  .kv dd { color: var(--text); text-align: right; font-weight: 500; }
+  .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
+
+  #proof-status {
+    margin-top: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: pre-wrap;
+    line-height: 1.45;
+  }
+
+  .bar-track {
+    width: 100%;
+    height: 6px;
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    display: flex;
+    overflow: hidden;
+  }
+  .bar-seg { height: 100%; transition: width 60ms linear; }
+  .seg-alu { background: #3fb950; }
+  .seg-br  { background: #d29922; }
+  .seg-ram { background: #f85149; }
+  .seg-md  { background: #8ab4f8; }
+
+  .legend {
     display: flex;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px 10px;
+    margin-top: 6px;
+    font-size: 10px;
+    color: var(--muted);
   }
-
-  /* Retro touch pad (shown on touchscreens / narrow screens) */
-  .touch-pad {
-    display: none;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
+  .dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .spark-wrap {
     margin-top: 8px;
-    padding: 8px;
-    background: #141311;
-    border-top: 2px solid var(--bevel-hi);
-    border-left: 2px solid var(--bevel-hi);
-    border-right: 2px solid var(--bevel-lo);
-    border-bottom: 2px solid var(--bevel-lo);
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: none;
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    padding: 2px;
   }
-  .touch-dpad {
-    display: grid;
-    grid-template-columns: repeat(3, 46px);
-    grid-template-rows: repeat(2, 42px);
-    gap: 4px;
-  }
-  .touch-actions {
-    display: grid;
-    grid-template-columns: repeat(2, 64px);
-    grid-template-rows: repeat(2, 42px);
-    gap: 4px;
-  }
-  .touch-btn {
-    padding: 0;
-    font-size: 12px;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-  .touch-btn.pressed {
-    background: #881d14;
-    color: #fff;
+  canvas#gas-sparkline {
+    width: 100%;
+    height: 32px;
+    display: block;
   }
 
-  @media (max-width: 720px), (pointer: coarse) {
-    .touch-pad {
-      display: flex;
-    }
+  .gas-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px 10px;
+    margin-top: 10px;
   }
+  .gs-k { font-size: 10px; color: var(--muted); }
+  .gs-v { font-size: 11px; color: var(--text); font-weight: 500; }
 
-  @media (max-width: 720px) {
-    .shell {
-      padding: 8px 8px 18px;
-      width: 100%;
-    }
-    .crt-frame {
-      padding: 6px;
-    }
-    .touch-dpad {
-      grid-template-columns: repeat(3, 42px);
-      grid-template-rows: repeat(2, 40px);
-    }
-    .touch-actions {
-      grid-template-columns: repeat(2, 58px);
-      grid-template-rows: repeat(2, 40px);
-    }
-    .hud-strip {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .topbar {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-    .keys-strip {
-      display: none;
-    }
+  details.notes {
+    margin-top: 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  details.notes summary {
+    cursor: pointer;
+    color: var(--muted);
+    user-select: none;
+  }
+  details.notes summary:hover { color: var(--text); }
+  details.notes ul {
+    margin: 10px 0 0;
+    padding-left: 18px;
+    line-height: 1.55;
+  }
+  details.notes li { margin-bottom: 5px; }
+  details.notes code { color: var(--text); }
+
+  .ok { color: var(--ok); }
+  .err { color: var(--err); }
+  .warn { color: var(--warn); }
+  #bench-result {
+    display: none;
+    margin-top: 16px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    white-space: pre-wrap;
+    overflow-x: auto;
   }
 </style>
 </head>
 <body>
-<div class="shell">
-  <div class="topbar">
-    <div class="brand">
-      <span class="brand-title">ZKDOOM</span>
-      <span class="brand-sub">POLKAVM-&gt;WASM JIT (35 FPS) + LIGERITO [2^20 / 2^24 HVZK] + WOTS+C 272B</span>
-    </div>
-    <div class="topbar-right">
-      <span id="status-tag" class="status-tag">LOADING</span>
-      <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">GITHUB</a>
-      <a href="/">LIGERITO.ROTKO.NET</a>
-    </div>
-  </div>
+<div class="page">
+  <header>
+    <h1>zkdoom <span>— bitz-native rv32im on ligerito-vm</span></h1>
+    <nav>
+      <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">ligerito</a>
+      <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">zkdoom</a>
+      <a href="https://ligerito.rotko.net/" target="_blank" rel="noopener">ligerito.rotko.net</a>
+    </nav>
+  </header>
 
-  <div class="crt-frame">
-    <div id="crt-screen" class="crt-screen" tabindex="0" title="Click to focus keyboard for DOOM">
-      <canvas id="doom-canvas" width="320" height="200"></canvas>
-      <div id="boot-overlay" class="boot-overlay"><span class="boot-banner">C:\ZKDOOM&gt; POLKAVM.EXE DOOM.POLKAVM DOOM1.WAD</span>
-<span id="boot-log">Initializing WebAssembly 1.0 MVP (+simd128)...</span></div>
-    </div>
-    <div class="keys-strip">
-      <div>
-        <kbd>ARROWS</kbd>/<kbd>WASD</kbd> MOVE &nbsp;
-        <kbd>CLICK</kbd>/<kbd>F</kbd> FIRE &nbsp;
-        <kbd>SPACE</kbd>/<kbd>E</kbd> USE &nbsp;
-        <kbd>SHIFT</kbd> RUN &nbsp;
-        <kbd>ENTER</kbd> MENU &nbsp;
-        <kbd>ESC</kbd> PAUSE &nbsp;
-        <kbd>TAB</kbd> MAP &nbsp;
-        <kbd>1-7</kbd> WEAPONS
+  <div class="layout">
+    <div class="main-col">
+      <div class="screen-wrap">
+        <canvas id="screen" width="320" height="200"></canvas>
+        <div id="oog-banner">out of gas — raise budget to resume</div>
       </div>
-      <div id="focus-hint">CLICK SCREEN TO CAPTURE KEYS</div>
-    </div>
-  </div>
 
-  <div id="touch-pad" class="touch-pad">
-    <div class="touch-dpad">
-      <div></div>
-      <button class="touch-btn" data-key="173">▲</button>
-      <div></div>
-      <button class="touch-btn" data-key="172">◀</button>
-      <button class="touch-btn" data-key="175">▼</button>
-      <button class="touch-btn" data-key="174">▶</button>
-    </div>
-    <div class="touch-actions">
-      <button class="touch-btn primary" data-key="163">FIRE</button>
-      <button class="touch-btn" data-key="162">USE</button>
-      <button class="touch-btn" data-key="13">ENTER</button>
-      <button class="touch-btn" data-key="27">ESC</button>
-    </div>
-  </div>
-
-  <div class="cmd-bar">
-    <button id="btn-prove" class="primary" disabled>PROVE BATCH NOW</button>
-    <button id="btn-mode" disabled>PROOF: 2^20 (16F)</button>
-    <button id="btn-autoprove" class="active" disabled>AUTO-PROVE: ON</button>
-    <button id="btn-e1m1" disabled>START E1M1</button>
-    <button id="btn-audio" disabled>AUDIO: OFF</button>
-    <button id="btn-zksim" disabled>ZK SIMULATOR</button>
-    <button id="btn-tamper" disabled>TAMPER TEST</button>
-    <button id="btn-fps" disabled>FPS: 35</button>
-    <button id="btn-pause" disabled>PAUSE</button>
-    <button id="btn-save" disabled>SAVE .PROOF</button>
-    <button id="btn-verify" disabled>VERIFY .PROOF</button>
-    <button id="btn-copy" disabled>COPY JSON</button>
-    <input id="proof-file-input" type="file" accept=".json,.zkproof" style="display:none" />
-  </div>
-
-  <div class="hud-strip">
-    <div class="hud-cell">
-      <div class="hud-label">FRAME</div>
-      <div id="hud-frame" class="hud-val red">0</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">LIVE FPS (0MS STUTTER)</div>
-      <div id="hud-fps" class="hud-val green">--</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">GAS / TIC</div>
-      <div id="hud-gas" class="hud-val">--</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">CGAS (CUMULATIVE)</div>
-      <div id="hud-cgas" class="hud-val amber">--</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">BATCH BUFFER (WORKER)</div>
-      <div id="hud-batch" class="hud-val">0 / 16</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">PROVE (WKR) / VERIFY (MAIN)</div>
-      <div id="hud-prove" class="hud-val amber">--</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">PROOF SIZE (PER FRAME)</div>
-      <div id="hud-size" class="hud-val green">--</div>
-    </div>
-    <div class="hud-cell">
-      <div class="hud-label">LIGERITO ROOT</div>
-      <div id="hud-root" class="hud-val">--</div>
-    </div>
-  </div>
-
-  <div class="console-wrap">
-    <div class="console-head">
-      <div class="console-head-tabs">
-        <button id="tab-log" class="tab-btn active">VERIFIER.LOG</button>
-        <button id="tab-readme" class="tab-btn">README.TXT [?]</button>
+      <div class="toolbar">
+        <button id="btn-start">Start E1M1</button>
+        <button id="btn-fps">35 fps</button>
+        <span class="sep"></span>
+        <span class="lbl">budget</span>
+        <button class="budget-btn active" data-limit="0">∞</button>
+        <button class="budget-btn" data-limit="10000000">10M</button>
+        <button class="budget-btn" data-limit="6000000">6M</button>
+        <button class="budget-btn" data-limit="4000000">4M</button>
       </div>
-      <div class="console-head-right">
-        <span id="hash-meta">PROG:-- WAD:--</span>
-        <button id="btn-clear">CLEAR</button>
-      </div>
+      <div id="status">loading wasm and rv32im guests...</div>
     </div>
-    <pre id="proof-console"></pre>
-    <div id="readme-pane">
-      <h3>1. EXECUTION: POLKAVM (RV64EM) -&gt; WEBASSEMBLY 1.0 MVP JIT</h3>
-      <p>Your browser downloads real 1993 id Software <code>doom.polkavm</code> (64-bit PolkaVM v0.39, 165,507 instructions) + Shareware <code>doom1.wad</code> and JIT-compiles it in ~31 ms into a pure WebAssembly 1.0 module (zero tail-calls, runs on Chrome/Firefox/iPhone Safari) at locked <span class="hl-ok">35 FPS</span> (~300 FPS uncapped) with exact cumulative gas (<code>CGAS</code>) and bit-exact SHA-256 pixel output vs the PolkaVM interpreter.</p>
 
-      <h3>2. ZERO-TRUST PROVER / VERIFIER SEPARATION</h3>
-      <p>The background Web Worker acts as an <span class="hl-ok">untrusted prover</span>: it commits each batch of 320x200 framebuffers + 13 PolkaVM registers + gas/cgas counters using <code>Ligerito v0.9.0</code> (<code>GF(2^32)/GF(2^128)</code>, BLAKE3 transcript), signs the root with a post-quantum <code>272 B</code> BLAKE3 <code>WOTS+C</code> receipt, and sends raw serialized proof bytes back. The <span class="hl-ok">Main Thread independently verifies</span> every proof from scratch (zero access to prover witness/config): deserializing the proof, recomputing the batch hash &amp; Fiat-Shamir statement directly from its own rendered DOOM frames, verifying Ligerito PCS + opened pixel claims, and verifying the 272 B WOTS+C signature. Note: browser proofs cover VM output snapshots, not the full ~12M-op CPU trace per rendered frame yet; full RV64EM execution-trace proving lives natively in <code>crates/pvm2-prover</code>.</p>
+    <aside class="side">
+      <section id="prover-panel">
+        <div class="sec-head">
+          <span class="sec-title">Prover</span>
+          <span id="prover-badge" class="badge">init</span>
+        </div>
 
-      <h3>3. PROOF SCHEMES (BATCH SIZE VS LATENCY) &amp; HVZK</h3>
-      <ul>
-        <li><code>2^16 (1F)</code>: 1 frame/proof (~97 KB, ~3 MB RAM, ~160 ms prove / ~9 ms main-thread verify; mobile/iOS default).</li>
-        <li><code>2^20 (16F)</code> &amp; <code>2^20 HVZK (13F)</code>: realtime desktop batches (~164 KB = ~10–13 KB/frame, ~1.8–2.8 s prove / ~30 ms independent verify).</li>
-        <li><code>2^24 HVZK (64F)</code>: large delayed batch (64 frames / 16.7M elements in one ~261 KB proof = ~4.1 KB/frame, ~49 s in single-threaded browser WASM). Switching <code>PROOF</code> aborts any in-flight proof immediately.</li>
-        <li><code>ZK SIMULATOR</code> &amp; <code>TAMPER TEST</code>: compare a real HVZK proof against a zero-witness simulator, or run 4 live 1-bit forgery attacks (proof byte, DOOM pixel, opened claim, WOTS+C signature) against the independent Main-Thread verifier.</li>
-      </ul>
+        <div class="btn-row">
+          <button id="btn-prove-off">Off</button>
+          <button id="btn-cont-100">Rel100</button>
+          <button id="btn-cont-128" class="active-green">Rel128</button>
+          <button id="btn-prove-once">Step</button>
+          <button id="btn-sync" class="active">Lockstep</button>
+        </div>
 
-      <h3>4. THREAT MODEL: WHAT ZK STOPS (AND WHAT IT CANNOT)</h3>
-      <ul>
-        <li><span class="hl-ok">ZK stops (with full VM proving)</span>: memory/binary hacks (god mode, noclip, speedhacks, modified WADs/physics), forged scores/replays, client-side state fabrication, and cheating in hidden-info/fog-of-war games (using HVZK to prove private moves without leaking them).</li>
-        <li><span class="hl-warn">ZK does NOT stop</span>: read-only / external-oracle cheats — aimbots, TAS bots, wallhacks/ESP on client-known state, or running a second local instance to compute superhuman-but-legal inputs. Offline save-scumming also requires a live external beacon (VRF) in the transcript.</li>
-        <li>Bottom line: ZK replaces <em>client binary trust &amp; server re-execution</em> (verify rules in ~2 ms), not server-side visibility culling or input-stream bot detection.</li>
-      </ul>
+        <div class="param-row">
+          <label class="param"><span class="lbl">batch</span>
+            <select id="sel-batch">
+              <option value="1">1t</option>
+              <option value="4">4t</option>
+              <option value="6" selected>6t</option>
+              <option value="12">12t</option>
+            </select>
+          </label>
+          <label class="param"><span class="lbl">rate</span>
+            <select id="sel-rate">
+              <option value="1" selected>1/2</option>
+              <option value="2">1/4</option>
+              <option value="3">1/8 (≤6t)</option>
+            </select>
+          </label>
+          <label class="param"><span class="lbl">threads</span>
+            <select id="sel-threads"></select>
+          </label>
+        </div>
 
-      <h3>5. NATIVE BENCHMARKS &amp; SOURCE CODE</h3>
-      <p>Native Ryzen 9 7945HX (<code>cargo run --release --bin zkdoom-bench</code>, AVX-512): <code>2^20</code> (16f) <span class="hl-ok">985 proved FPS</span> (16.2 ms prove / 1.3 ms verify), <code>2^24 HVZK</code> (223f, 1.06 KB/f) <span class="hl-ok">304 proved FPS</span> (2.57 ms verify), WOTS+C <code>58 us</code> sign / <code>27 us</code> verify.</p>
-      <p>Repos: <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">github.com/rotkonetworks/zkdoom</a> &nbsp;|&nbsp; <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">github.com/rotkonetworks/ligerito</a></p>
-    </div>
+        <dl class="kv">
+          <dt>Proved rate</dt><dd id="p-fps">—</dd>
+          <dt>Prove / verify</dt><dd id="p-times">—</dd>
+          <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
+          <dt>Throughput</dt><dd id="p-cps">—</dd>
+          <dt>Proof size</dt><dd id="p-size">—</dd>
+          <dt>Pool / sync</dt><dd id="p-pool">—</dd>
+        </dl>
+
+        <div id="proof-status">initializing worker...</div>
+      </section>
+
+      <hr class="divider" />
+
+      <section id="gas-panel">
+        <div class="sec-head">
+          <span class="sec-title">RV32IM gas</span>
+          <span id="gas-badge" class="badge ok">ok</span>
+        </div>
+        <div class="bar-track">
+          <div id="bar-alu" class="bar-seg seg-alu" style="width:0%"></div>
+          <div id="bar-br" class="bar-seg seg-br" style="width:0%"></div>
+          <div id="bar-ram" class="bar-seg seg-ram" style="width:0%"></div>
+          <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
+        </div>
+        <div class="legend">
+          <span id="leg-alu"><i class="dot" style="background:#3fb950"></i>ALU 0%</span>
+          <span id="leg-br"><i class="dot" style="background:#d29922"></i>BR 0%</span>
+          <span id="leg-ram"><i class="dot" style="background:#f85149"></i>RAM 0%</span>
+          <span id="leg-md"><i class="dot" style="background:#8ab4f8"></i>M 0%</span>
+          <span id="leg-scale">auto</span>
+        </div>
+        <div class="spark-wrap">
+          <canvas id="gas-sparkline" width="360" height="32"></canvas>
+        </div>
+        <div class="gas-stats">
+          <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
+          <div><div class="gs-k">Total</div><div id="m-total-gas" class="gs-v">0</div></div>
+          <div><div class="gs-k">Peak</div><div id="m-peak-gas" class="gs-v">0</div></div>
+          <div><div class="gs-k">Mgas/s</div><div id="m-mgas-s" class="gs-v">0.0</div></div>
+          <div><div class="gs-k">g/cyc</div><div id="m-gpc" class="gs-v">0.000</div></div>
+          <div><div class="gs-k">Render</div><div id="m-fps" class="gs-v">0.0 / 0.0ms</div></div>
+        </div>
+      </section>
+    </aside>
   </div>
 
-  <div class="spec-foot">
-    <div>EXECUTION: DOOM 1.9 (64-BIT POLKAVM-&gt;WASM JIT COMPILER IN BROWSER, LOCKED 35 FPS)</div>
-    <div>CRYPTO: LIGERITO v0.9.0 [2^20 FAST | 2^20 HVZK | 2^24 HVZK DELAYED] + SIMULATOR + 272B WOTS+C</div>
-  </div>
+  <details class="notes">
+    <summary>Architecture &amp; soundness notes</summary>
+    <ul>
+      <li><strong>Two pure RV32IM ELF32 guests (zero WASM proved):</strong> <code>doom_rv32i.elf</code> + <code>doom1.wad</code> runs the client-side <code>FastMachine</code> renderer with weighted gas metering (ALU 1, branch/jump 2, RAM 3, M-ext 3); <code>doom_logic_rv32i.elf</code> runs the stateful E1M1 physics/AI/combat loop proved end-to-end in a dedicated Rayon Web Worker.</li>
+      <li><strong>Proof system:</strong> <code>Pack32(bits)</code> BitZ commitment (<code>cm_1</code>, free 32-bit range checks), dual-prime (~110-bit) commit-before-<code>q</code> integer R1CS zerocheck over <code>Z</code>, <code>GF(2)</code> bitwise zerocheck directly on <code>cm_1</code>, and <code>GF(2^128)</code> offline State/Reg/RAM/ROM memory checking (<code>cm_2</code>). Public validity only — no HVZK blinding.</li>
+      <li><strong>Admission policy:</strong> <code>Rel128</code> enforces ≥128-bit query soundness (12-bit Fiat-Shamir grinding, halved to 6 effective bits) and ≥108-bit proximity gap (<code>rate 1/2</code> admits up to <code>12t</code> / <code>log=21</code>; <code>rate 1/8</code> admits up to <code>6t</code> / <code>log=20</code>). <code>Rel100</code> enforces ≥100-bit query soundness.</li>
+      <li><strong>Lockstep &amp; controls:</strong> Lockstep paces DOOM playback strictly from verified tic credits so rendering never outruns proof verification; toggle to <code>Free-run</code> to decouple. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</li>
+    </ul>
+  </details>
+
+  <pre id="bench-result"></pre>
 </div>
 
 <script type="module">
-import init, {
-  jit_compile_polkavm,
-  blake3_hex,
-  verify_batch_proof_independent,
-  verify_proof_bundle_standalone,
-} from "./pkg/zkdoom_wasm.js";
+import init, { initThreadPool, LigeritoVmDoom, LigeritoVmLogicProver } from "./pkg-rv32i/zkdoom_rv32i_wasm.js";
+const WASM_JS_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm.js", import.meta.url).href;
+const WORKER_URL = new URL("./rv32i-prover-worker.js", import.meta.url).href;
 
-const MEM_MASK = 0x01ffffff;
-const HEADER_OFFSET = 64000;
-const SLOT_WORDS = 65536;
-const SLOT_BYTES = SLOT_WORDS * 4; // 2^16 u32 words = 262,144 bytes per frame
-const TIC_MS = 1000 / 35;          // Authentic 1993 DOOM 35 Hz ticrate (28.57 ms)
-const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
-  (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900);
+const statusEl = document.getElementById("status");
+const proofEl = document.getElementById("proof-status");
+const benchEl = document.getElementById("bench-result");
+const proverBadge = document.getElementById("prover-badge");
+const pFps = document.getElementById("p-fps");
+const pTimes = document.getElementById("p-times");
+const pCount = document.getElementById("p-count");
+const pCps = document.getElementById("p-cps");
+const pSize = document.getElementById("p-size");
+const pPool = document.getElementById("p-pool");
+const btnProveOff = document.getElementById("btn-prove-off");
+const btnCont100 = document.getElementById("btn-cont-100");
+const btnCont128 = document.getElementById("btn-cont-128");
+const btnProveOnce = document.getElementById("btn-prove-once");
+const btnSync = document.getElementById("btn-sync");
+const selBatch = document.getElementById("sel-batch");
+const selRate = document.getElementById("sel-rate");
+const selThreads = document.getElementById("sel-threads");
+const oogBanner = document.getElementById("oog-banner");
+const gasBadge = document.getElementById("gas-badge");
+const barAlu = document.getElementById("bar-alu");
+const barBr = document.getElementById("bar-br");
+const barRam = document.getElementById("bar-ram");
+const barMd = document.getElementById("bar-md");
+const legAlu = document.getElementById("leg-alu");
+const legBr = document.getElementById("leg-br");
+const legRam = document.getElementById("leg-ram");
+const legMd = document.getElementById("leg-md");
+const legScale = document.getElementById("leg-scale");
+const mTicGas = document.getElementById("m-tic-gas");
+const mTotalGas = document.getElementById("m-total-gas");
+const mPeakGas = document.getElementById("m-peak-gas");
+const mMgasS = document.getElementById("m-mgas-s");
+const mGpc = document.getElementById("m-gpc");
+const mFps = document.getElementById("m-fps");
 
-const SCHEMES = [
-  { id: "16",      label: "PROOF: 2^16 (1F)",        slots: 1,  every: 20, tag: "2^16",      desc: "2^16 low-RAM (1 frame, ~3MB RAM, ~160ms prove)" },
-  { id: "20",      label: "PROOF: 2^20 (16F)",       slots: 16, every: 16, tag: "2^20",      desc: "2^20 fast batch (16 frames, 64 post-commit pixel openings)" },
-  { id: "20_hvzk", label: "PROOF: 2^20 HVZK (13F)",  slots: 13, every: 13, tag: "2^20 HVZK", desc: "2^20 True HVZK (13 frames, deg-<148 RS + 8-col GF(2^128) blinding)" },
-  { id: "24_hvzk", label: "PROOF: 2^24 HVZK (64F)",  slots: 64, every: 64, tag: "2^24 HVZK", desc: "2^24 large HVZK batch (64 frames / 16.7M elems, ~49s single-thread WASM)" },
-];
-let schemeIdx = IS_MOBILE ? 0 : 1;
-let ticsSinceAutoProve = 0;
-const currentScheme = () => SCHEMES[schemeIdx];
-
-const canvas = document.getElementById("doom-canvas");
-const ctx = canvas.getContext("2d", { alpha: false });
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
 const imgData = ctx.createImageData(320, 200);
-const crtScreen = document.getElementById("crt-screen");
-const bootOverlay = document.getElementById("boot-overlay");
-const bootLog = document.getElementById("boot-log");
-const statusTag = document.getElementById("status-tag");
-const consoleEl = document.getElementById("proof-console");
-const readmePane = document.getElementById("readme-pane");
-const tabLog = document.getElementById("tab-log");
-const tabReadme = document.getElementById("tab-readme");
-const hashMeta = document.getElementById("hash-meta");
-const focusHint = document.getElementById("focus-hint");
 
-const btnProve = document.getElementById("btn-prove");
-const btnMode = document.getElementById("btn-mode");
-const btnAutoProve = document.getElementById("btn-autoprove");
-const btnE1M1 = document.getElementById("btn-e1m1");
-const btnAudio = document.getElementById("btn-audio");
-const btnZkSim = document.getElementById("btn-zksim");
-const btnTamper = document.getElementById("btn-tamper");
-const btnFps = document.getElementById("btn-fps");
-const btnPause = document.getElementById("btn-pause");
-const btnSave = document.getElementById("btn-save");
-const btnVerify = document.getElementById("btn-verify");
-const btnCopy = document.getElementById("btn-copy");
-const btnClear = document.getElementById("btn-clear");
-const proofFileInput = document.getElementById("proof-file-input");
+const sparkCanvas = document.getElementById("gas-sparkline");
+const sparkCtx = sparkCanvas.getContext("2d");
+const SPARK_CAP = 60;
+const gasHistory = [];
 
-const hudFrame = document.getElementById("hud-frame");
-const hudFps = document.getElementById("hud-fps");
-const hudGas = document.getElementById("hud-gas");
-const hudCgas = document.getElementById("hud-cgas");
-const hudBatch = document.getElementById("hud-batch");
-const hudProve = document.getElementById("hud-prove");
-const hudSize = document.getElementById("hud-size");
-const hudRoot = document.getElementById("hud-root");
+const KEY_BITS = {
+  ArrowUp: 1 << 0, KeyW: 1 << 0,
+  ArrowDown: 1 << 1, KeyS: 1 << 1,
+  ArrowLeft: 1 << 2,
+  ArrowRight: 1 << 3,
+  ControlLeft: 1 << 4, ControlRight: 1 << 4, KeyF: 1 << 4,
+  Space: 1 << 5, KeyE: 1 << 5,
+  KeyA: 1 << 6,
+  KeyD: 1 << 7,
+  Enter: 1 << 8,
+  Escape: 1 << 9,
+  ShiftLeft: 1 << 10, ShiftRight: 1 << 10,
+  KeyY: 1 << 11,
+  Digit1: 1 << 12,
+  Digit2: 1 << 13,
+  Digit3: 1 << 14,
+  Tab: 1 << 15,
+};
 
-// Live JIT VM state
-let jit = null;
-let jitMem = null;
-let wadBytesRef = null;
-let progHashHex = "";
-let wadHashHex = "";
-let frameNum = 0;
-let lastGasUsed = 0;
-let totalGasUsed = 0;
-let frameBgra = new Uint8Array(320 * 200 * 4);
-let stdoutQueue = "";
-const textDecoder = new TextDecoder("utf-8");
+let heldMask = 0;
+let doom = null;
+let logicElfBytes = null;
+let fallbackLogicProver = null;
+let proverBackend = "cpu"; // "webgpu" | "cpu" — active proving backend
+let useMainThreadFallback = false;
+let proverWorker = null;
+let poolGen = 0;
+let nextReqId = 1;
+const pendingReqs = new Map();
+let activeThreads = 1;
+let selectedThreads = 4;
+let workerReady = false;
+let workerBooting = false;
+let provingInFlight = false;
+let provingStartedAt = 0;
+let continuousMode = "128"; // null | "100" | "128"
+let lockstepMode = true;
+let batchTics = 6;
+let logInvRate = 1; // 1 = 1/2, 2 = 1/4, 3 = 1/8
+let verifiedCredits = 0;
+let rollingProvedFps = 0;
+let proofsOk = 0;
+let proofsTotal = 0;
+let ticsOk = 0;
+const recentBatches = [];
+let frameCount = 0;
+let gasBudget = 0;
+let uncapped = false;
 
-// Verified hash chain (owned strictly by Main Thread; updated only by hashChainFilter)
-let chainBatchNum = 0;
-let chainPrevHashHex = "0".repeat(64);
-let paused = false;
-let uncapFps = false;
-let autoProve = true;
-let lastProofJson = null;
-let lastExportBundle = null;
-
-// Web Audio 44.1 kHz stereo PCM playback for real 1993 DOOM SFX
-let audioEnabled = false;
-let audioCtx = null;
-let nextAudioTime = 0;
-
-function bytesToBase64(bytes) {
-  let bin = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+window.addEventListener("keydown", (e) => {
+  const bit = KEY_BITS[e.code];
+  if (bit) {
+    heldMask |= bit;
+    e.preventDefault();
   }
-  return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64 || "");
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function pushDoomAudio(addr, samples) {
-  if (!audioEnabled || !audioCtx || samples <= 0 || samples > 16384) return;
-  if (audioCtx.state === "suspended") return;
-  const now = audioCtx.currentTime;
-  // Drop audio frames if uncapped FPS runs ahead of realtime (>180ms queued)
-  if (nextAudioTime - now > 0.18) return;
-  if (nextAudioTime < now + 0.015) nextAudioTime = now + 0.02;
-
-  const base = addr & MEM_MASK;
-  const byteLen = samples * 4;
-  if (base + byteLen > jitMem.length) return;
-  const view = new DataView(jitMem.buffer, base, byteLen);
-  const buf = audioCtx.createBuffer(2, samples, 44100);
-  const chL = buf.getChannelData(0);
-  const chR = buf.getChannelData(1);
-  for (let i = 0; i < samples; i++) {
-    chL[i] = view.getInt16(i * 4, true) / 32768;
-    chR[i] = view.getInt16(i * 4 + 2, true) / 32768;
+});
+window.addEventListener("keyup", (e) => {
+  const bit = KEY_BITS[e.code];
+  if (bit) {
+    heldMask &= ~bit;
+    e.preventDefault();
   }
-  const src = audioCtx.createBufferSource();
-  src.buffer = buf;
-  src.connect(audioCtx.destination);
-  src.start(nextAudioTime);
-  nextAudioTime += samples / 44100;
-}
-
-// Rolling batch buffer resized to currentScheme().slots
-let batchBuf = new Uint8Array(currentScheme().slots * SLOT_BYTES);
-let batchCount = 0;
-let batchStartFrame = 0;
-let batchEndFrame = 0;
-let batchGas = 0;
-let batchTotalGas = 0;
-
-// FPS & raw JIT tic timing
-let fpsFrames = 0;
-let fpsWindowStart = performance.now();
-let ticTimeAccum = 0;
-let ticTimeCount = 0;
-let lastRafTime = 0;
-let ticRemainder = 0;
-
-const heldKeys = new Set();
-
-function ts() {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0");
-}
+});
 
 function fmtGas(g) {
-  if (g >= 1e9) return (g / 1e9).toFixed(2) + "B";
+  if (g >= 1e9) return (g / 1e9).toFixed(2) + "G";
   if (g >= 1e6) return (g / 1e6).toFixed(2) + "M";
   if (g >= 1e3) return (g / 1e3).toFixed(1) + "K";
   return String(Math.round(g));
 }
 
-function appendLog(text, cls = "") {
-  const span = document.createElement("span");
-  span.className = "log-line " + cls;
-  span.textContent = text;
-  consoleEl.appendChild(span);
-  while (consoleEl.childNodes.length > 260) {
-    consoleEl.removeChild(consoleEl.firstChild);
-  }
-  consoleEl.scrollTop = consoleEl.scrollHeight;
-}
+function drawSparkline(scaleMax) {
+  const w = sparkCanvas.width;
+  const h = sparkCanvas.height;
+  sparkCtx.fillStyle = "#0b0c0e";
+  sparkCtx.fillRect(0, 0, w, h);
+  if (gasHistory.length === 0) return;
 
-function setStatus(label, cls = "") {
-  statusTag.textContent = label;
-  statusTag.className = "status-tag " + cls;
-}
-
-// ============================================================================
-// "Your Prover as a Function" (Marius Eriksen Service & Filter combinators)
-//   Service<Req, Res> = (req: Req, signal?: AbortSignal) => Promise<Res>
-//   Filter<Req, Res>  = (req: Req, next: Service, signal?: AbortSignal) => Promise<Res>
-// ============================================================================
-const composeFilters = (service, ...filters) =>
-  filters.reduceRight((next, filter) => (req, signal) => filter(req, next, signal), service);
-
-function isAbortError(err) {
-  return err && (err.name === "AbortError" || err.code === "ABORT");
-}
-
-function makeAbortError(msg = "cancelled") {
-  const e = new Error(msg);
-  e.name = "AbortError";
-  return e;
-}
-
-/**
- * Cancelable Web Worker RPC Transport:
- * Encapsulates Worker lifecycle, generation fencing, auto-restart on crash,
- * and AbortSignal cancellation (terminating & respawning immediately on cancel).
- */
-function createWorkerTransport(programHash, wadHash, getInitialMode, onReady) {
-  let worker = null;
-  let gen = 0;
-  let ready = false;
-  let nextId = 1;
-  let active = null; // { id, tag, startedAt, resolve, reject, cleanup }
-
-  const rejectActive = (err) => {
-    if (!active) return;
-    const call = active;
-    active = null;
-    call.cleanup();
-    call.reject(err);
-  };
-
-  const spawn = (reason = "") => {
-    if (worker) {
-      try { worker.terminate(); } catch (_) {}
-      worker = null;
+  const bw = w / SPARK_CAP;
+  const maxVal = Math.max(scaleMax, 1);
+  for (let i = 0; i < gasHistory.length; i++) {
+    const item = gasHistory[i];
+    const x = i * bw;
+    const bh = Math.min(h - 2, Math.max(2, (item.gas / maxVal) * (h - 2)));
+    const y = h - bh;
+    if (item.oog) {
+      sparkCtx.fillStyle = "#f85149";
+      sparkCtx.fillRect(x + 1, y, Math.max(1, bw - 2), bh);
+    } else {
+      const tot = Math.max(item.gas, 1);
+      const hAlu = bh * (item.alu / tot);
+      const hBr = bh * (item.br / tot);
+      const hRam = bh * (item.ram / tot);
+      const hMd = bh * ((item.md || 0) / tot);
+      sparkCtx.fillStyle = "#3fb950";
+      sparkCtx.fillRect(x + 1, h - hAlu, Math.max(1, bw - 2), hAlu);
+      sparkCtx.fillStyle = "#d29922";
+      sparkCtx.fillRect(x + 1, h - hAlu - hBr, Math.max(1, bw - 2), hBr);
+      sparkCtx.fillStyle = "#f85149";
+      sparkCtx.fillRect(x + 1, h - hAlu - hBr - hRam, Math.max(1, bw - 2), hRam);
+      if (hMd > 0) {
+        sparkCtx.fillStyle = "#8ab4f8";
+        sparkCtx.fillRect(x + 1, h - hAlu - hBr - hRam - hMd, Math.max(1, bw - 2), hMd);
+      }
     }
-    gen++;
-    ready = false;
-    rejectActive(makeAbortError(reason || "worker restarted"));
-    if (reason) appendLog(`${ts()} [WORKER  ] restarted (${reason})`, "log-dim");
+  }
 
-    const myGen = gen;
+  if (gasBudget > 0 && gasBudget <= maxVal) {
+    const by = Math.max(1, Math.min(h - 1, h - (gasBudget / maxVal) * (h - 2)));
+    sparkCtx.strokeStyle = "#f85149";
+    sparkCtx.lineWidth = 1;
+    sparkCtx.setLineDash([3, 3]);
+    sparkCtx.beginPath();
+    sparkCtx.moveTo(0, by);
+    sparkCtx.lineTo(w, by);
+    sparkCtx.stroke();
+    sparkCtx.setLineDash([]);
+  }
+}
+
+function updateGasHud(stats, wallMs) {
+  const g = Math.max(stats.gas, 0);
+  const alu = stats.alu_gas || 0;
+  const br = stats.branch_gas || 0;
+  const ram = stats.ram_gas || 0;
+  const md = stats.muldiv_gas || 0;
+  const peak = Math.max(doom.peak_tic_gas, g, 1);
+  const scaleMax = gasBudget > 0 ? Math.max(gasBudget, g) : peak;
+
+  barAlu.style.width = ((alu / scaleMax) * 100).toFixed(2) + "%";
+  barBr.style.width = ((br / scaleMax) * 100).toFixed(2) + "%";
+  barRam.style.width = ((ram / scaleMax) * 100).toFixed(2) + "%";
+  barMd.style.width = ((md / scaleMax) * 100).toFixed(2) + "%";
+
+  const denom = Math.max(g, 1);
+  legAlu.innerHTML = `<i class="dot" style="background:#3fb950"></i>ALU ${((alu / denom) * 100).toFixed(0)}%`;
+  legBr.innerHTML = `<i class="dot" style="background:#d29922"></i>BR ${((br / denom) * 100).toFixed(0)}%`;
+  legRam.innerHTML = `<i class="dot" style="background:#f85149"></i>RAM ${((ram / denom) * 100).toFixed(0)}%`;
+  legMd.innerHTML = `<i class="dot" style="background:#8ab4f8"></i>M ${((md / denom) * 100).toFixed(0)}%`;
+  legScale.textContent = gasBudget > 0 ? `cap ${fmtGas(gasBudget)}` : fmtGas(scaleMax);
+
+  if (stats.out_of_gas) {
+    gasBadge.textContent = "oog";
+    gasBadge.className = "badge oog";
+    oogBanner.classList.add("active");
+  } else {
+    gasBadge.textContent = "ok";
+    gasBadge.className = "badge ok";
+    oogBanner.classList.remove("active");
+  }
+
+  mTicGas.textContent = fmtGas(g);
+  mTotalGas.textContent = fmtGas(doom.total_gas);
+  mPeakGas.textContent = fmtGas(doom.peak_tic_gas);
+  const msSafe = Math.max(wallMs, 0.01);
+  mMgasS.textContent = (g / (msSafe * 1000)).toFixed(1);
+  mGpc.textContent = (stats.cycles > 0 ? g / stats.cycles : 0).toFixed(3);
+  mFps.textContent = `${(1000 / msSafe).toFixed(0)} / ${wallMs.toFixed(1)}ms`;
+
+  gasHistory.push({ gas: g, alu, br, ram, md, oog: stats.out_of_gas });
+  if (gasHistory.length > SPARK_CAP) gasHistory.shift();
+  drawSparkline(scaleMax);
+}
+
+function blit(vm) {
+  const rgba = vm.rgba_bytes();
+  imgData.data.set(rgba);
+  ctx.putImageData(imgData, 0, 0);
+}
+
+async function fetchBytes(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`fetch ${url} -> HTTP ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+function populateThreadSelector(hw, initial) {
+  const maxOpt = Math.max(hw, 32);
+  const set = new Set([1, 2, 4, 6, 8, 12, 16, 24, 32, hw, initial]);
+  const opts = Array.from(set)
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxOpt)
+    .sort((a, b) => a - b);
+  selThreads.innerHTML = "";
+  for (const n of opts) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = n === hw ? `${n} (auto)` : String(n);
+    if (n === initial) o.selected = true;
+    selThreads.appendChild(o);
+  }
+  if (!self.crossOriginIsolated) {
+    selThreads.disabled = true;
+    selThreads.title = "SharedArrayBuffer unavailable (missing COOP/COEP headers)";
+  }
+}
+
+function updatePoolUi() {
+  const modeTag = self.crossOriginIsolated
+    ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
+    : "1T";
+  const syncTag = lockstepMode ? `lockstep (${verifiedCredits})` : "free-run";
+  pPool.textContent = `${modeTag} · ${syncTag}`;
+  btnSync.textContent = lockstepMode ? "Lockstep" : "Free-run";
+  btnSync.classList.toggle("active", lockstepMode);
+  btnProveOff.classList.toggle("active", continuousMode === null);
+  btnCont100.classList.toggle("active-green", continuousMode === "100");
+  btnCont128.classList.toggle("active-green", continuousMode === "128");
+}
+
+function updateProverHudFromStats(s, experimental, totalWallMs) {
+  proofsTotal++;
+  const tics = Math.max(1, s.tics_proved || batchTics || 1);
+  const rateDenom = 1 << (s.log_inv_rate || logInvRate || 1);
+  const wall = Math.max(totalWallMs || (s.prove_ms + s.verify_ms), 0.1);
+  if (s.ok) {
+    proofsOk++;
+    ticsOk += tics;
+    verifiedCredits = Math.min(verifiedCredits + tics, batchTics * 2);
+  }
+  recentBatches.push({ tics, wallMs: wall, cycles: s.cycles, padded: s.num_cycles_padded });
+  if (recentBatches.length > 5) recentBatches.shift();
+  const sumTics = recentBatches.reduce((a, b) => a + b.tics, 0);
+  const sumWall = recentBatches.reduce((a, b) => a + b.wallMs, 0);
+  const sumCyc = recentBatches.reduce((a, b) => a + b.cycles, 0);
+  const sumPad = recentBatches.reduce((a, b) => a + b.padded, 0);
+
+  const instFps = (tics * 1000) / wall;
+  const avgFps = (sumTics * 1000) / Math.max(sumWall, 0.1);
+  rollingProvedFps = avgFps;
+  const realCps = (sumCyc * 1000) / Math.max(sumWall, 0.1);
+  const padCps = (sumPad * 1000) / Math.max(sumWall, 0.1);
+  const kb = s.proof_bytes / 1024;
+
+  pFps.textContent = `${instFps.toFixed(2)} fps (avg ${avgFps.toFixed(2)})`;
+  pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${s.verify_ms.toFixed(0)}ms`;
+  pCount.textContent = `${proofsOk} / ${ticsOk}t`;
+  pCps.textContent = `${realCps.toFixed(0)} cyc/s (${padCps.toFixed(0)} pad)`;
+  pSize.textContent = `${kb.toFixed(1)} KiB (${(kb / tics).toFixed(1)}K/t · 1/${rateDenom})`;
+  updatePoolUi();
+
+  proverBadge.textContent = s.ok ? `${proverBackend} verified #${proofsTotal}` : `${proverBackend} fail #${proofsTotal}`;
+  proverBadge.className = s.ok ? "badge ok" : "badge oog";
+
+  const hashHex = "0x" + (s.state_hash >>> 0).toString(16).padStart(8, "0");
+  proofEl.innerHTML =
+    `<span class="${s.ok ? "ok" : "err"}">ok=${s.ok}</span> · ` +
+    `${experimental ? "rel100" : "rel128"} · ${tics}t @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used}\n` +
+    `hash=${hashHex} · pos=(${s.px},${s.py}) ang=${s.angle} ammo=${s.ammo} kills=${s.kills}`;
+}
+
+function rejectPending(reason) {
+  for (const [, p] of pendingReqs) p.reject(new Error(reason));
+  pendingReqs.clear();
+}
+
+function spawnProverWorker(threads) {
+  const gen = ++poolGen;
+  if (proverWorker) {
+    try { proverWorker.terminate(); } catch (_) {}
+    proverWorker = null;
+  }
+  rejectPending("prover worker restarted");
+  provingInFlight = false;
+  workerReady = false;
+  workerBooting = true;
+  useMainThreadFallback = false;
+  activeThreads = threads;
+  proverBadge.textContent = `boot ${threads}T`;
+  proverBadge.className = "badge proving";
+  updatePoolUi();
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
     let w;
     try {
-      w = new Worker("./prover-worker.js", { type: "module" });
-    } catch (e) {
-      appendLog(`${ts()} [WORKER! ] Web Worker unavailable: ${e}`, "log-err");
+      w = new Worker(WORKER_URL, { type: "module" });
+    } catch (err) {
+      workerBooting = false;
+      reject(err);
       return;
     }
-    worker = w;
-    w.onerror = (ev) => {
-      if (myGen !== gen) return;
-      appendLog(`${ts()} [WORKER! ] ${ev.message || "worker error"} — auto-restarting...`, "log-err");
-      setStatus("WORKER RESET", "err");
-      spawn();
-    };
+    proverWorker = w;
+
     w.onmessage = (ev) => {
-      if (myGen !== gen) return;
-      const msg = ev.data;
+      if (gen !== poolGen) return;
+      const msg = ev.data || {};
       if (msg.type === "ready") {
-        ready = true;
-        updateBatchHud();
-        onReady(msg.initialMode);
-      } else if (msg.type === "rpc_ok" && active && active.id === msg.id) {
-        const call = active;
-        active = null;
-        call.cleanup();
-        updateBatchHud();
-        call.resolve(msg.payload);
-      } else if (msg.type === "rpc_err" && active && active.id === msg.id) {
-        const call = active;
-        active = null;
-        call.cleanup();
-        updateBatchHud();
-        call.reject(new Error(msg.message));
+        workerReady = true;
+        workerBooting = false;
+        activeThreads = msg.threads || threads;
+        proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
+        proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
+        proverBadge.className = "badge ok";
+        proofEl.textContent = `worker ready (${activeThreads}T rayon, ${proverBackend})`;
+        updatePoolUi();
+        if (!settled) { settled = true; resolve(activeThreads); }
+        return;
+      }
+      if (msg.type === "warn") {
+        console.warn("[prover-worker]", msg.warning);
+        proofEl.innerHTML = `<span class="warn">${msg.warning}</span>`;
+        return;
+      }
+      if (msg.type === "proved") {
+        if (msg.backend) {
+          proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
+          proverBadge.textContent = `${proverBackend} #${verifiedCredits}`;
+        }
+        const p = pendingReqs.get(msg.reqId);
+        if (p) {
+          pendingReqs.delete(msg.reqId);
+          p.resolve({ stats: msg.stats, experimental: msg.experimental, totalWallMs: msg.stats.total_wall_ms, backend: proverBackend });
+        }
+        return;
+      }
+      if (msg.type === "error") {
+        if (msg.reqId != null && pendingReqs.has(msg.reqId)) {
+          const p = pendingReqs.get(msg.reqId);
+          pendingReqs.delete(msg.reqId);
+          p.reject(new Error(msg.error));
+        } else {
+          workerBooting = false;
+          if (!settled) { settled = true; reject(new Error(msg.error)); }
+        }
       }
     };
-    w.postMessage({ type: "init", programHash, wadHash, initialMode: getInitialMode() });
-    updateBatchHud();
-  };
 
-  const call = (type, body, transfer, { tag, signal }) =>
-    new Promise((resolve, reject) => {
-      if (!worker || !ready || active) {
-        reject(new Error("worker busy"));
-        return;
-      }
-      if (signal?.aborted) {
-        reject(makeAbortError());
-        return;
-      }
-      const id = nextId++;
-      const onAbort = () => spawn(`cancelled ${tag}`);
-      if (signal) signal.addEventListener("abort", onAbort, { once: true });
-      const cleanup = () => {
-        if (signal) signal.removeEventListener("abort", onAbort);
-      };
-      active = { id, tag, startedAt: performance.now(), resolve, reject, cleanup };
-      updateBatchHud();
-      worker.postMessage({ type, id, ...body }, transfer);
+    w.onerror = (err) => {
+      if (gen !== poolGen) return;
+      const message = err && err.message ? err.message : "worker script error";
+      workerBooting = false;
+      rejectPending(message);
+      if (!settled) { settled = true; reject(new Error(message)); }
+    };
+
+    w.postMessage({
+      type: "init",
+      wasmJsUrl: WASM_JS_URL,
+      logicElfBytes: logicElfBytes.slice(),
+      threads,
+      isolated: Boolean(self.crossOriginIsolated),
     });
-
-  spawn();
-
-  return {
-    call,
-    respawn: spawn,
-    isReady: () => ready,
-    isBusy: () => active !== null,
-    canAccept: () => ready && active === null,
-    statusLabel: () => {
-      if (!ready) return "INIT...";
-      if (!active) return "IDLE";
-      const secs = ((performance.now() - active.startedAt) / 1000).toFixed(1);
-      return `PROVING ${active.tag} ${secs}s`;
-    },
-  };
-}
-
-let transport = null;
-let activeAbort = null;
-let loggedWorkerReady = false;
-
-// Leaf Services: (req, signal) => Promise<RawResponse>
-const workerProveService = (req, signal) =>
-  transport.call(
-    "prove",
-    {
-      mode: req.scheme.id,
-      batchNum: req.batchNum,
-      prevHashHex: req.prevHashHex,
-      buffer: req.workerBytes.buffer,
-      frameCount: req.frameCount,
-      startFrame: req.startFrame,
-      endFrame: req.endFrame,
-      batchGas: req.batchGas,
-      totalGas: req.totalGas,
-    },
-    [req.workerBytes.buffer],
-    { tag: req.tag || req.scheme.tag, signal }
-  );
-
-const workerSimService = (req, signal) =>
-  transport.call(
-    "zk_sim",
-    {
-      mode: req.scheme.id,
-      buffer: req.workerBytes.buffer,
-      frameCount: req.frameCount,
-      startFrame: req.startFrame,
-      endFrame: req.endFrame,
-      batchGas: req.batchGas,
-      totalGas: req.totalGas,
-    },
-    [req.workerBytes.buffer],
-    { tag: "HVZK SIM", signal }
-  );
-
-// Filter 1: Independent Zero-Trust Main-Thread Verification (zero access to ProverConfig/poly!)
-const independentVerifyFilter = async (req, next, signal) => {
-  const bundle = await next(req, signal);
-  const v = verify_batch_proof_independent(
-    req.scheme.id,
-    progHashHex,
-    wadHashHex,
-    req.batchNum,
-    req.startFrame,
-    req.endFrame,
-    req.frameCount,
-    req.batchGas,
-    req.totalGas,
-    req.prevHashHex,
-    req.expectedBytes,
-    bundle.proofBytes,
-    bundle.openedValsBytes,
-    bundle.wotsPkBytes,
-    bundle.wotsDomainBytes,
-    bundle.wotsSigBytes
-  );
-  const verify = {
-    ok: v.ok,
-    ligeritoOk: v.ligerito_ok,
-    wotsOk: v.wots_ok,
-    frameMatchOk: v.frame_match_ok,
-    auditedClaims: v.audited_claims,
-    matchedClaims: v.matched_claims,
-    verifyMs: v.verify_ms,
-    batchHashHex: v.batch_hash_hex,
-    ligeritoRootHex: v.ligerito_root_hex,
-    errorMsg: v.error_msg,
-  };
-  v.free();
-  return { ...bundle, verify };
-};
-
-// Filter 2: Verified Hash Chain (Main Thread owns batchNum & prevHashHex; advances ONLY on verify.ok)
-const hashChainFilter = async (req, next, signal) => {
-  const stamped = {
-    ...req,
-    batchNum: chainBatchNum + 1,
-    prevHashHex: chainPrevHashHex,
-  };
-  const res = await next(stamped, signal);
-  if (res.verify.ok) {
-    chainBatchNum = stamped.batchNum;
-    chainPrevHashHex = res.verify.batchHashHex;
-  }
-  return { ...res, req: stamped };
-};
-
-// Filter 3: HUD, JSON Export & Console Logging
-const hudMetricsFilter = async (req, next, signal) => {
-  setStatus("PROVING " + req.scheme.tag, "");
-  const res = await next(req, signal);
-  const { report: rep, verify: ver, req: stamped } = res;
-  const kbTotal = rep.proof_bytes_len / 1024;
-  const kbPerFrame = kbTotal / Math.max(1, stamped.frameCount);
-  const msPerFrame = rep.prove_ms / Math.max(1, stamped.frameCount);
-
-  hudProve.textContent = `${rep.prove_ms.toFixed(0)}ms / ${ver.verifyMs.toFixed(1)}ms`;
-  hudProve.title = `Worker prove: ${msPerFrame.toFixed(1)} ms/f (+${rep.wots_ms.toFixed(1)}ms WOTS+C) | Independent Main-Thread verify: ${ver.verifyMs.toFixed(1)} ms`;
-  hudSize.textContent = `${kbTotal.toFixed(1)}KB (${kbPerFrame.toFixed(1)}KB/f)`;
-  hudRoot.textContent = ver.ligeritoRootHex ? ver.ligeritoRootHex.slice(0, 14) : "INVALID";
-
-  lastProofJson = {
-    engine: "polkavm-v0.39-wasm-jit-doom-1.9",
-    architecture: "prover-as-a-function-zero-trust",
-    pcs: stamped.scheme.id === "24_hvzk" ? "ligerito-v0.9.0-hvzk-2^24"
-       : stamped.scheme.id === "20_hvzk" ? "ligerito-v0.9.0-hvzk-2^20"
-       : stamped.scheme.id === "16" ? "ligerito-v0.9.0-blake3-2^16"
-       : "ligerito-v0.9.0-blake3-2^20",
-    receipt: "blake3-wots-c-272b",
-    program_hash: progHashHex,
-    wad_hash: wadHashHex,
-    batch_num: stamped.batchNum,
-    frames: [stamped.startFrame, stamped.endFrame],
-    frame_count: stamped.frameCount,
-    verified_independent: ver.ok,
-    ligerito_ok: ver.ligeritoOk,
-    wots_ok: ver.wotsOk,
-    frame_match_ok: ver.frameMatchOk,
-    matched_claims: ver.matchedClaims,
-    audited_claims: ver.auditedClaims,
-    batch_gas: stamped.batchGas,
-    total_gas: stamped.totalGas,
-    wire_proof_bytes: rep.proof_bytes_len,
-    raw_ligerito_bytes: res.proofBytes.length,
-    kb_per_frame: Number(kbPerFrame.toFixed(2)),
-    timings_ms: {
-      worker_prove_total: Number(rep.prove_ms.toFixed(2)),
-      worker_prove_per_frame: Number(msPerFrame.toFixed(2)),
-      worker_wots: Number(rep.wots_ms.toFixed(2)),
-      main_thread_verify: Number(ver.verifyMs.toFixed(2)),
-    },
-    batch_hash: ver.batchHashHex,
-    prev_hash: stamped.prevHashHex,
-    ligerito_root: ver.ligeritoRootHex,
-    wots_sig_prefix: rep.wots_sig_hex,
-  };
-  lastExportBundle = {
-    format: "zkdoom-proof-v1",
-    mode: stamped.scheme.id,
-    program_hash: progHashHex,
-    wad_hash: wadHashHex,
-    batch_num: stamped.batchNum,
-    start_frame: stamped.startFrame,
-    end_frame: stamped.endFrame,
-    frame_count: stamped.frameCount,
-    batch_gas: stamped.batchGas,
-    total_gas: stamped.totalGas,
-    prev_hash: stamped.prevHashHex,
-    batch_hash: ver.batchHashHex,
-    ligerito_root: ver.ligeritoRootHex,
-    proof_b64: bytesToBase64(res.proofBytes),
-    opened_vals_b64: bytesToBase64(res.openedValsBytes),
-    wots_pk_b64: bytesToBase64(res.wotsPkBytes),
-    wots_domain_b64: bytesToBase64(res.wotsDomainBytes),
-    wots_sig_b64: bytesToBase64(res.wotsSigBytes),
-  };
-  btnSave.disabled = false;
-  btnCopy.disabled = false;
-
-  const isZk = stamped.scheme.id === "20_hvzk" || stamped.scheme.id === "24_hvzk";
-  const polyLabel = isZk ? `2^${rep.log_size}-HVZK` : `2^${rep.log_size}`;
-  const tag = ver.ok ? (isZk ? "[HVZK  OK]" : "[VERIFIED]") : "[FAILED  ]";
-  appendLog(
-    `${ts()} ${tag} batch=#${String(stamped.batchNum).padStart(3, "0")} frames=${stamped.startFrame}..${stamped.endFrame}(${stamped.frameCount}f) poly=${polyLabel} claims=${ver.matchedClaims}/${ver.auditedClaims} cgas=${fmtGas(stamped.totalGas)} prove=${rep.prove_ms.toFixed(0)}ms(${msPerFrame.toFixed(0)}ms/f) main_ver=${ver.verifyMs.toFixed(1)}ms wots272=${ver.wotsOk ? "OK" : "FAIL"} size=${kbTotal.toFixed(1)}KB(${kbPerFrame.toFixed(1)}KB/f)`,
-    ver.ok ? "log-ok" : "log-err"
-  );
-  if (!ver.ok && ver.errorMsg) appendLog(`           REJECT REASON: ${ver.errorMsg}`, "log-err");
-  appendLog(
-    `           root=${ver.ligeritoRootHex.slice(0, 24)}.. batch=${ver.batchHashHex.slice(0, 24)}.. prev=${stamped.prevHashHex.slice(0, 16)}.. wots272=${rep.wots_sig_hex.slice(0, 16)}..`,
-    "log-dim"
-  );
-  setStatus(
-    ver.ok ? (isZk ? `HVZK 2^${rep.log_size} OK` : `VERIFIED 2^${rep.log_size}`) : "VERIFY ERR",
-    ver.ok ? "ok" : "err"
-  );
-  return res;
-};
-
-// The composed production proving pipeline:
-const verifiedBatchService = composeFilters(
-  workerProveService,
-  hudMetricsFilter,
-  hashChainFilter,
-  independentVerifyFilter
-);
-
-// Pure 5-vector Main-Thread tamper audit (1 honest + 4x 1-bit forgery attacks)
-function auditTamperIndependent(req, bundle) {
-  const t0 = performance.now();
-  const check = (expBytes, pBytes, ovBytes, sigBytes, gasOverride = req.batchGas) => {
-    const r = verify_batch_proof_independent(
-      req.scheme.id, progHashHex, wadHashHex, req.batchNum, req.startFrame, req.endFrame,
-      req.frameCount, gasOverride, req.totalGas, req.prevHashHex,
-      expBytes, pBytes, ovBytes, bundle.wotsPkBytes, bundle.wotsDomainBytes, sigBytes
-    );
-    const ok = r.ok;
-    r.free();
-    return ok;
-  };
-  const honestOk = check(req.expectedBytes, bundle.proofBytes, bundle.openedValsBytes, bundle.wotsSigBytes);
-
-  const badProof = bundle.proofBytes.slice();
-  badProof[badProof.length >> 1] ^= 1;
-  const proofFlipRejected = !check(req.expectedBytes, badProof, bundle.openedValsBytes, bundle.wotsSigBytes);
-
-  const badPixels = req.expectedBytes.slice();
-  badPixels[Math.min(1234, badPixels.length - 1)] ^= 1;
-  const pixelFlipRejected = !check(badPixels, bundle.proofBytes, bundle.openedValsBytes, bundle.wotsSigBytes);
-
-  let claimFlipRejected;
-  if (bundle.openedValsBytes.length > 0) {
-    const badOpened = bundle.openedValsBytes.slice();
-    badOpened[0] ^= 1;
-    claimFlipRejected = !check(req.expectedBytes, bundle.proofBytes, badOpened, bundle.wotsSigBytes);
-  } else {
-    claimFlipRejected = !check(req.expectedBytes, bundle.proofBytes, bundle.openedValsBytes, bundle.wotsSigBytes, req.batchGas + 1);
-  }
-
-  const badSig = bundle.wotsSigBytes.slice();
-  badSig[17] ^= 1;
-  const wotsFlipRejected = !check(req.expectedBytes, bundle.proofBytes, bundle.openedValsBytes, badSig);
-
-  const verifyTotalMs = performance.now() - t0;
-  const allOk = honestOk && proofFlipRejected && pixelFlipRejected && claimFlipRejected && wotsFlipRejected;
-  appendLog(
-    `${ts()} [TAMPER  ] main-thread verify (${req.scheme.tag}): honest=${honestOk ? "PASS" : "FAIL"} | 1bit_proof=${proofFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_pixel=${pixelFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_claim=${claimFlipRejected ? "REJECTED" : "ACCEPTED!"} | 1bit_wots=${wotsFlipRejected ? "REJECTED" : "ACCEPTED!"} (prove=${bundle.report.prove_ms.toFixed(0)}ms, 5x_ver=${verifyTotalMs.toFixed(0)}ms)`,
-    allOk ? "log-ok" : "log-err"
-  );
-  setStatus(allOk ? "4/4 REJECTED" : "TAMPER FAIL", allOk ? "ok" : "err");
-}
-
-function updateBatchHud() {
-  const state = transport ? transport.statusLabel() : "INIT...";
-  hudBatch.textContent = `${batchCount} / ${currentScheme().slots} (${state})`;
-}
-
-window.setInterval(() => {
-  if (transport && transport.isBusy()) updateBatchHud();
-}, 250);
-
-function jitTickOnce() {
-  const gBefore = Number(jit.gas.value);
-  const t0 = performance.now();
-  jit.ext_tick();
-  const dt = performance.now() - t0;
-  const gAfter = Number(jit.gas.value);
-  lastGasUsed = Math.max(0, gAfter - gBefore);
-  totalGasUsed = gAfter;
-  frameNum++;
-  ticTimeAccum += dt;
-  ticTimeCount++;
-}
-
-function writeSlotIntoBatch(slotIndex) {
-  const byteOff = slotIndex * SLOT_BYTES;
-  batchBuf.set(frameBgra, byteOff);
-  const view = new DataView(batchBuf.buffer, byteOff, SLOT_BYTES);
-  const h = HEADER_OFFSET * 4;
-  view.setUint32(h + 0, frameNum >>> 0, true);
-  view.setUint32(h + 4, lastGasUsed >>> 0, true);
-  view.setUint32(h + 8, 320, true);
-  view.setUint32(h + 12, 200, true);
-  view.setUint32(h + 16, totalGasUsed >>> 0, true);
-  view.setUint32(h + 20, Math.floor(totalGasUsed / 4294967296) >>> 0, true);
-  view.setUint32(h + 24, Number(jit.r0.value & 0xffffffffn), true);
-  view.setUint32(h + 28, Number(jit.r1.value & 0xffffffffn), true);
-  for (let r = 0; r < 13; r++) {
-    const v = jit["r" + r].value;
-    view.setUint32(h + 32 + r * 8, Number(v & 0xffffffffn), true);
-    view.setUint32(h + 36 + r * 8, Number((v >> 32n) & 0xffffffffn), true);
-  }
-}
-
-function captureCurrentFrameIntoBatch() {
-  if (!jit) return;
-  const maxSlots = currentScheme().slots;
-  if (batchCount < maxSlots) {
-    if (batchCount === 0) {
-      batchStartFrame = frameNum;
-      batchGas = 0;
-    }
-    writeSlotIntoBatch(batchCount);
-    batchCount++;
-    batchEndFrame = frameNum;
-    batchGas += lastGasUsed;
-    batchTotalGas = totalGasUsed;
-    updateBatchHud();
-  }
-}
-
-function dispatchProveBatch() {
-  if (!transport || !transport.canAccept() || batchCount === 0) return false;
-  const scheme = currentScheme();
-  const payload = batchBuf;
-  const count = batchCount;
-  const expectedBytes = payload.slice(0, count * SLOT_BYTES);
-  const req = {
-    scheme,
-    workerBytes: payload,
-    expectedBytes,
-    frameCount: count,
-    startFrame: batchStartFrame,
-    endFrame: batchEndFrame,
-    batchGas,
-    totalGas: batchTotalGas,
-  };
-
-  batchBuf = new Uint8Array(scheme.slots * SLOT_BYTES);
-  batchCount = 0;
-  batchGas = 0;
-  ticsSinceAutoProve = 0;
-  updateBatchHud();
-
-  const ac = new AbortController();
-  activeAbort = ac;
-  verifiedBatchService(req, ac.signal)
-    .then(() => {
-      if (activeAbort === ac) activeAbort = null;
-      if (autoProve && batchCount >= currentScheme().slots) {
-        dispatchProveBatch();
-      }
-    })
-    .catch((err) => {
-      if (activeAbort === ac) activeAbort = null;
-      if (isAbortError(err)) return;
-      appendLog(`${ts()} [WORKER! ] ${err.message || err}`, "log-err");
-      setStatus("WORKER ERR", "err");
-    });
-  return true;
-}
-
-function dispatchTamperTest() {
-  if (!transport || !transport.canAccept() || batchCount === 0) return false;
-  const active = currentScheme();
-  const scheme = active.id === "24_hvzk" ? SCHEMES[1] : active;
-  const capped = Math.min(batchCount, scheme.slots);
-  const workerBytes = batchBuf.slice(0, capped * SLOT_BYTES);
-  const req = {
-    scheme,
-    tag: "TAMPER",
-    batchNum: chainBatchNum + 1,
-    prevHashHex: chainPrevHashHex,
-    workerBytes,
-    expectedBytes: workerBytes.slice(),
-    frameCount: capped,
-    startFrame: batchStartFrame,
-    endFrame: batchEndFrame,
-    batchGas,
-    totalGas: batchTotalGas,
-  };
-  setStatus("TAMPER " + scheme.tag, "");
-  const ac = new AbortController();
-  activeAbort = ac;
-  workerProveService(req, ac.signal)
-    .then((bundle) => {
-      if (activeAbort === ac) activeAbort = null;
-      auditTamperIndependent(req, bundle);
-    })
-    .catch((err) => {
-      if (activeAbort === ac) activeAbort = null;
-      if (isAbortError(err)) return;
-      appendLog(`${ts()} [TAMPER! ] ${err.message || err}`, "log-err");
-      setStatus("TAMPER ERR", "err");
-    });
-  return true;
-}
-
-function dispatchZkSim() {
-  if (!transport || !transport.canAccept() || batchCount === 0) return false;
-  const scheme = currentScheme();
-  const capped = scheme.id === "16" ? 1 : Math.min(batchCount, 13);
-  const req = {
-    scheme,
-    workerBytes: batchBuf.slice(0, capped * SLOT_BYTES),
-    frameCount: capped,
-    startFrame: batchStartFrame,
-    endFrame: batchEndFrame,
-    batchGas,
-    totalGas: batchTotalGas,
-  };
-  setStatus("HVZK SIM...", "");
-  const ac = new AbortController();
-  activeAbort = ac;
-  workerSimService(req, ac.signal)
-    .then((s) => {
-      if (activeAbort === ac) activeAbort = null;
-      const ok = s.real_verified && s.sim_verified && s.roots_distinct;
-      appendLog(
-        `${ts()} [HVZK SIM] log=2^${s.log_size} real=${s.real_verified ? "PASS" : "FAIL"} sim(0-witness)=${s.sim_verified ? "PASS" : "FAIL"} distinct_roots=${s.roots_distinct ? "YES" : "NO"} rows=(real:${s.real_row_ones_ratio.toFixed(4)} vs sim:${s.sim_row_ones_ratio.toFixed(4)}) yr=(real:${s.real_yr_ones_ratio.toFixed(4)} vs sim:${s.sim_yr_ones_ratio.toFixed(4)}) blind=${s.blinding_overhead_pct.toFixed(1)}% (${(s.elapsed_ms / 1000).toFixed(1)}s)`,
-        ok ? "log-ok" : "log-err"
-      );
-      setStatus(ok ? "HVZK SIM OK" : "SIM FAIL", ok ? "ok" : "err");
-    })
-    .catch((err) => {
-      if (activeAbort === ac) activeAbort = null;
-      if (isAbortError(err)) return;
-      appendLog(`${ts()} [HVZK!   ] ${err.message || err}`, "log-err");
-      setStatus("SIM ERR", "err");
-    });
-  return true;
-}
-
-function drawFrame() {
-  if (!jit) return;
-  const dst = imgData.data;
-  for (let i = 0; i < 64000; i++) {
-    const o = i << 2;
-    dst[o]     = frameBgra[o + 2];
-    dst[o + 1] = frameBgra[o + 1];
-    dst[o + 2] = frameBgra[o];
-    dst[o + 3] = 255;
-  }
-  ctx.putImageData(imgData, 0, 0);
-
-  if (stdoutQueue.length > 0) {
-    const out = stdoutQueue;
-    stdoutQueue = "";
-    for (const line of out.split("\n")) {
-      if (line.trim().length > 0) appendLog("[DOOM    ] " + line, "log-doom");
-    }
-  }
-  hudFrame.textContent = String(frameNum);
-  if (lastGasUsed > 0) {
-    hudGas.textContent = fmtGas(lastGasUsed);
-    hudGas.title = Math.round(lastGasUsed).toLocaleString() + " gas";
-  }
-  if (totalGasUsed > 0) {
-    hudCgas.textContent = fmtGas(totalGasUsed);
-    hudCgas.title = Math.round(totalGasUsed).toLocaleString() + " cumulative gas";
-  }
-}
-
-function rafLoop(now) {
-  if (!jit) return;
-  const tsNow = typeof now === "number" ? now : performance.now();
-  if (!paused) {
-    if (lastRafTime === 0) lastRafTime = tsNow;
-    const dt = Math.min(100, tsNow - lastRafTime);
-    lastRafTime = tsNow;
-    ticRemainder += dt;
-
-    let ticked = false;
-    if (uncapFps) {
-      const budgetStart = performance.now();
-      let steps = 0;
-      while (steps < 16) {
-        try {
-          jitTickOnce();
-          captureCurrentFrameIntoBatch();
-          fpsFrames++;
-          ticsSinceAutoProve++;
-          ticked = true;
-          steps++;
-        } catch (e) {
-          paused = true;
-          appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
-          setStatus("TRAP", "err");
-          return;
-        }
-        if (performance.now() - budgetStart >= 8) break;
-      }
-      ticRemainder = 0;
-    } else {
-      let steps = 0;
-      while (ticRemainder >= TIC_MS && steps < 3) {
-        try {
-          jitTickOnce();
-          captureCurrentFrameIntoBatch();
-          fpsFrames++;
-          ticsSinceAutoProve++;
-          ticRemainder -= TIC_MS;
-          ticked = true;
-          steps++;
-        } catch (e) {
-          paused = true;
-          appendLog(`${ts()} [TRAP    ] ${e}`, "log-err");
-          setStatus("TRAP", "err");
-          return;
-        }
-      }
-    }
-    if (ticked) {
-      drawFrame();
-      const m = currentScheme();
-      if (autoProve && transport && transport.canAccept() && batchCount >= m.slots && ticsSinceAutoProve >= m.every) {
-        dispatchProveBatch();
-      }
-    }
-
-    const elapsed = tsNow - fpsWindowStart;
-    if (elapsed >= 500) {
-      const fps = (fpsFrames * 1000) / elapsed;
-      const avgTic = ticTimeCount > 0 ? ticTimeAccum / ticTimeCount : 0;
-      hudFps.textContent = `${fps.toFixed(1)} FPS (${avgTic.toFixed(1)}ms)`;
-      fpsFrames = 0;
-      fpsWindowStart = tsNow;
-      ticTimeAccum = 0;
-      ticTimeCount = 0;
-    }
-  } else {
-    lastRafTime = tsNow;
-  }
-  // In uncapped mode, yield via setTimeout(0) so worker.onmessage is never starved on 120/144Hz monitors!
-  if (uncapFps && !paused) {
-    window.setTimeout(() => rafLoop(performance.now()), 0);
-  } else {
-    window.requestAnimationFrame(rafLoop);
-  }
-}
-
-function codeToDoomKey(code) {
-  switch (code) {
-    case "ArrowUp": case "KeyW": return 0xad;
-    case "ArrowDown": case "KeyS": return 0xaf;
-    case "ArrowLeft": case "KeyA": return 0xac;
-    case "ArrowRight": case "KeyD": return 0xae;
-    case "Space": case "KeyE": return 0xa2;
-    case "ControlLeft": case "ControlRight": case "KeyF": case "KeyJ": case "KeyZ": return 0xa3;
-    case "ShiftLeft": case "ShiftRight": return 0x80 + 0x36;
-    case "AltLeft": case "AltRight": return 0x80 + 0x38;
-    case "Enter": case "NumpadEnter": return 13;
-    case "Escape": return 27;
-    case "Tab": return 9;
-    case "Backspace": return 0x7f;
-    case "Digit1": return 49;
-    case "Digit2": return 50;
-    case "Digit3": return 51;
-    case "Digit4": return 52;
-    case "Digit5": return 53;
-    case "Digit6": return 54;
-    case "Digit7": return 55;
-    case "KeyY": return 121;
-    case "KeyN": return 110;
-    case "Equal": return 0x3d;
-    case "Minus": return 0x2d;
-    default: return null;
-  }
-}
-
-function sendKey(doomKey, pressed) {
-  if (!jit) return;
-  try {
-    jit.ext_on_keychange(BigInt(doomKey), pressed ? 1n : 0n);
-  } catch (e) {
-    appendLog(`${ts()} [KEY ERR ] ${e}`, "log-err");
-  }
-}
-
-window.addEventListener("keydown", (ev) => {
-  if (!jit) return;
-  const k = codeToDoomKey(ev.code);
-  if (k === null) return;
-  ev.preventDefault();
-  if (!heldKeys.has(k)) {
-    heldKeys.add(k);
-    sendKey(k, true);
-  }
-});
-
-window.addEventListener("keyup", (ev) => {
-  if (!jit) return;
-  const k = codeToDoomKey(ev.code);
-  if (k === null) return;
-  ev.preventDefault();
-  if (heldKeys.has(k)) {
-    heldKeys.delete(k);
-    sendKey(k, false);
-  }
-});
-
-crtScreen.addEventListener("mousedown", (ev) => {
-  crtScreen.focus();
-  if (!jit) return;
-  if (ev.button === 0) {
-    ev.preventDefault();
-    sendKey(0xa3, true); // Left-click FIRE
-  } else if (ev.button === 2) {
-    ev.preventDefault();
-    sendKey(0xa2, true); // Right-click USE
-  }
-});
-window.addEventListener("mouseup", (ev) => {
-  if (!jit) return;
-  if (ev.button === 0) sendKey(0xa3, false);
-  else if (ev.button === 2) sendKey(0xa2, false);
-});
-crtScreen.addEventListener("contextmenu", (ev) => ev.preventDefault());
-crtScreen.addEventListener("focus", () => { focusHint.textContent = "KEYBOARD ACTIVE"; focusHint.style.color = "#3ac74c"; });
-crtScreen.addEventListener("blur", () => {
-  focusHint.textContent = "CLICK SCREEN TO CAPTURE KEYS";
-  focusHint.style.color = "";
-  for (const k of heldKeys) sendKey(k, false);
-  heldKeys.clear();
-});
-
-// Touch D-pad & action buttons for iPhone / mobile play
-for (const btn of document.querySelectorAll(".touch-btn")) {
-  const key = Number(btn.dataset.key);
-  const press = (ev) => {
-    ev.preventDefault();
-    btn.classList.add("pressed");
-    sendKey(key, true);
-  };
-  const release = (ev) => {
-    ev.preventDefault();
-    btn.classList.remove("pressed");
-    sendKey(key, false);
-  };
-  btn.addEventListener("touchstart", press, { passive: false });
-  btn.addEventListener("touchend", release, { passive: false });
-  btn.addEventListener("touchcancel", release, { passive: false });
-  btn.addEventListener("mousedown", press);
-  btn.addEventListener("mouseup", release);
-  btn.addEventListener("mouseleave", () => {
-    if (btn.classList.contains("pressed")) {
-      btn.classList.remove("pressed");
-      sendKey(key, false);
-    }
   });
 }
 
-btnProve.addEventListener("click", () => {
-  if (batchCount === 0) captureCurrentFrameIntoBatch();
-  if (!dispatchProveBatch()) {
-    appendLog(`${ts()} [WORKER  ] busy proving previous batch...`, "log-warn");
-  }
-});
-
-btnMode.addEventListener("click", () => {
-  const prevScheme = currentScheme();
-  schemeIdx = (schemeIdx + 1) % SCHEMES.length;
-  const s = currentScheme();
-  btnMode.textContent = s.label;
-  btnMode.classList.toggle("active", s.id !== "20");
-
-  const keep = Math.min(batchCount, s.slots);
-  const nextBuf = new Uint8Array(s.slots * SLOT_BYTES);
-  if (keep > 0) nextBuf.set(batchBuf.subarray(0, keep * SLOT_BYTES), 0);
-  batchBuf = nextBuf;
-  batchCount = keep;
-  ticsSinceAutoProve = s.every;
-  appendLog(`${ts()} [SCHEME  ] switched to ${s.desc}`, "log-warn");
-
-  if (activeAbort) {
-    // Cancelling the active Service call automatically terminates & respawns the Worker cleanly!
-    activeAbort.abort();
-    activeAbort = null;
-  } else if (prevScheme.id === "24_hvzk" && transport) {
-    // Free the ~500 MB 2^24 WASM heap immediately when leaving 2^24
-    transport.respawn("released 2^24 heap");
-  } else {
-    updateBatchHud();
-    if (autoProve && transport && transport.canAccept() && batchCount >= s.slots) {
-      dispatchProveBatch();
+async function initProverWithFallback(threads) {
+  try {
+    return await spawnProverWorker(threads);
+  } catch (err) {
+    console.warn("Nested prover worker failed, falling back to main-thread prover:", err);
+    useMainThreadFallback = true;
+    proverWorker = null;
+    let mainThreads = 1;
+    if (self.crossOriginIsolated && typeof initThreadPool === "function") {
+      try {
+        await initThreadPool(threads);
+        mainThreads = threads;
+      } catch (e2) {
+        console.warn("Main-thread initThreadPool fallback failed:", e2);
+      }
     }
+    fallbackLogicProver = new LigeritoVmLogicProver(logicElfBytes);
+    activeThreads = mainThreads;
+    workerReady = true;
+    workerBooting = false;
+    proverBadge.textContent = `ready ${activeThreads}T`;
+    proverBadge.className = "badge ok";
+    proofEl.innerHTML = `<span class="warn">main-thread fallback (${activeThreads}T): ${String(err)}</span>`;
+    updatePoolUi();
+    return activeThreads;
   }
-});
-
-btnAutoProve.addEventListener("click", () => {
-  autoProve = !autoProve;
-  btnAutoProve.textContent = autoProve ? "AUTO-PROVE: ON" : "AUTO-PROVE: OFF";
-  btnAutoProve.classList.toggle("active", autoProve);
-  appendLog(`${ts()} [CONFIG  ] background auto-prove ${autoProve ? `ENABLED (${currentScheme().tag})` : "DISABLED"}`, "log-warn");
-});
-
-btnZkSim.addEventListener("click", () => {
-  if (batchCount === 0) captureCurrentFrameIntoBatch();
-  appendLog(`${ts()} [HVZK SIM] running REAL proof vs ZERO-WITNESS SIMULATOR via Worker Service (~5s)...`, "log-warn");
-  if (!dispatchZkSim()) {
-    appendLog(`${ts()} [WORKER  ] busy proving previous batch — try again when IDLE`, "log-warn");
-  }
-});
-
-btnE1M1.addEventListener("click", async () => {
-  if (!jit) return;
-  btnE1M1.disabled = true;
-  appendLog(`${ts()} [INPUT   ] launching E1M1: HANGAR (New Game -> Knee-Deep in the Dead -> Hurt Me Plenty)`, "log-warn");
-  for (let step = 0; step < 4; step++) {
-    sendKey(13, true);
-    await new Promise((r) => setTimeout(r, 90));
-    sendKey(13, false);
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  btnE1M1.disabled = false;
-  crtScreen.focus();
-});
-
-btnTamper.addEventListener("click", () => {
-  if (batchCount === 0) captureCurrentFrameIntoBatch();
-  const targetTag = currentScheme().id === "24_hvzk" ? "2^20" : currentScheme().tag;
-  appendLog(`${ts()} [TAMPER  ] proving ${targetTag} bundle via Worker Service, then running 5x independent Main-Thread checks...`, "log-warn");
-  if (!dispatchTamperTest()) {
-    appendLog(`${ts()} [WORKER  ] busy proving previous batch...`, "log-warn");
-  }
-});
-
-btnFps.addEventListener("click", () => {
-  uncapFps = !uncapFps;
-  ticRemainder = 0;
-  btnFps.textContent = uncapFps ? "FPS: UNCAPPED" : "FPS: 35";
-  btnFps.classList.toggle("active", uncapFps);
-  appendLog(
-    `${ts()} [SPEED   ] ${uncapFps ? "FPS UNCAPPED (benchmark turbo mode — 8ms burst + setTimeout(0) yield)" : "FPS LOCKED to authentic 1993 DOOM 35 Hz ticrate"}`,
-    "log-warn"
-  );
-});
-
-btnPause.addEventListener("click", () => {
-  paused = !paused;
-  btnPause.textContent = paused ? "RESUME" : "PAUSE";
-  setStatus(paused ? "PAUSED" : "RUNNING 35FPS", paused ? "" : "ok");
-});
-
-btnAudio.addEventListener("click", async () => {
-  audioEnabled = !audioEnabled;
-  if (audioEnabled) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!audioCtx && AudioCtx) audioCtx = new AudioCtx({ sampleRate: 44100 });
-    if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
-    nextAudioTime = audioCtx ? audioCtx.currentTime + 0.02 : 0;
-  }
-  btnAudio.textContent = audioEnabled ? "AUDIO: ON" : "AUDIO: OFF";
-  btnAudio.classList.toggle("active", audioEnabled);
-  appendLog(`${ts()} [AUDIO   ] 44.1kHz stereo DOOM PCM ${audioEnabled ? "ENABLED" : "MUTED"}`, "log-warn");
-});
-
-btnSave.addEventListener("click", () => {
-  if (!lastExportBundle) return;
-  const blob = new Blob([JSON.stringify(lastExportBundle, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `zkdoom-batch-${String(lastExportBundle.batch_num).padStart(4, "0")}-${lastExportBundle.mode}.zkproof.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  appendLog(
-    `${ts()} [EXPORT  ] saved ${a.download} (${(blob.size / 1024).toFixed(1)} KB self-contained proof — edit 1 byte and reload with VERIFY .PROOF to test!)`,
-    "log-warn"
-  );
-});
-
-btnVerify.addEventListener("click", () => {
-  proofFileInput.value = "";
-  proofFileInput.click();
-});
-
-proofFileInput.addEventListener("change", async () => {
-  const file = proofFileInput.files && proofFileInput.files[0];
-  if (!file) return;
-  try {
-    const parsed = JSON.parse(await file.text());
-    if (parsed.format !== "zkdoom-proof-v1") throw new Error("not a zkdoom-proof-v1 file");
-    const v = verify_proof_bundle_standalone(
-      parsed.mode,
-      parsed.program_hash,
-      parsed.wad_hash,
-      parsed.batch_num,
-      parsed.start_frame,
-      parsed.end_frame,
-      parsed.frame_count,
-      parsed.batch_gas,
-      parsed.total_gas,
-      parsed.prev_hash,
-      parsed.batch_hash,
-      base64ToBytes(parsed.proof_b64),
-      base64ToBytes(parsed.opened_vals_b64),
-      base64ToBytes(parsed.wots_pk_b64),
-      base64ToBytes(parsed.wots_domain_b64),
-      base64ToBytes(parsed.wots_sig_b64)
-    );
-    const rootMatches = v.ligerito_root_hex === parsed.ligerito_root;
-    const allOk = v.ok && rootMatches;
-    appendLog(
-      `${ts()} [FILE VER] ${file.name}: ${allOk ? "VALID" : "REJECTED"} | mode=${parsed.mode} batch=#${parsed.batch_num} frames=${parsed.start_frame}..${parsed.end_frame} ligerito=${v.ligerito_ok ? "OK" : "FAIL"} wots272=${v.wots_ok ? "OK" : "FAIL"} root=${rootMatches ? "MATCH" : "MISMATCH"} (${v.verify_ms.toFixed(1)}ms)`,
-      allOk ? "log-ok" : "log-err"
-    );
-    if (!allOk && v.error_msg) appendLog(`           REJECT REASON: ${v.error_msg}`, "log-err");
-    setStatus(allOk ? "FILE PROOF OK" : "FILE REJECTED", allOk ? "ok" : "err");
-    v.free();
-  } catch (e) {
-    appendLog(`${ts()} [FILE VER] invalid proof file: ${e}`, "log-err");
-    setStatus("FILE INVALID", "err");
-  }
-});
-
-btnCopy.addEventListener("click", async () => {
-  if (!lastProofJson) return;
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(lastProofJson, null, 2));
-    appendLog(`${ts()} [EXPORT  ] copied batch #${lastProofJson.batch_num} proof JSON to clipboard`, "log-warn");
-  } catch (e) {
-    appendLog(`${ts()} [EXPORT  ] clipboard unavailable: ${e}`, "log-err");
-  }
-});
-
-btnClear.addEventListener("click", () => {
-  consoleEl.textContent = "";
-});
-
-function selectConsoleTab(which) {
-  const showReadme = which === "readme";
-  readmePane.classList.toggle("visible", showReadme);
-  consoleEl.style.display = showReadme ? "none" : "block";
-  tabLog.classList.toggle("active", !showReadme);
-  tabReadme.classList.toggle("active", showReadme);
-  btnClear.style.visibility = showReadme ? "hidden" : "visible";
 }
-tabLog.addEventListener("click", () => selectConsoleTab("log"));
-tabReadme.addEventListener("click", () => selectConsoleTab("readme"));
 
-async function fetchWithProgress(url, label) {
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
-  const buf = new Uint8Array(await resp.arrayBuffer());
-  bootLog.textContent += `\n  loaded ${label}: ${(buf.length / 1024).toFixed(0)} KB`;
-  return buf;
+async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverride) {
+  if (!workerReady) throw new Error("prover not ready");
+  const numTics = Math.max(1, Math.min(64, numTicsOverride || batchTics));
+  const rate = Math.max(1, Math.min(3, rateOverride || logInvRate));
+  if (useMainThreadFallback) {
+    const t0 = performance.now();
+    const s = typeof fallbackLogicProver.step_and_prove_batch === "function"
+      ? fallbackLogicProver.step_and_prove_batch(inputMask >>> 0, numTics, experimental, rate)
+      : fallbackLogicProver.step_and_prove(inputMask >>> 0, false, experimental);
+    const totalWallMs = performance.now() - t0;
+    return {
+      experimental,
+      totalWallMs,
+      stats: {
+        ok: Boolean(s.ok),
+        tics_proved: s.tics_proved || numTics,
+        log_inv_rate: s.log_inv_rate || rate,
+        cycles: s.cycles,
+        num_cycles_padded: s.num_cycles_padded,
+        gas_used: s.gas_used,
+        num_instrs: s.num_instrs,
+        log1: s.log1,
+        log2: s.log2,
+        proof_bytes: s.proof_bytes,
+        prove_ms: s.prove_ms,
+        verify_ms: s.verify_ms,
+        total_wall_ms: totalWallMs,
+        state_hash: s.state_hash >>> 0,
+        px: s.px,
+        py: s.py,
+        angle: s.angle,
+        ammo: s.ammo,
+        kills: s.kills,
+      },
+    };
+  }
+  const reqId = nextReqId++;
+  const gen = poolGen;
+  return new Promise((resolve, reject) => {
+    pendingReqs.set(reqId, { resolve, reject });
+    if (!proverWorker || gen !== poolGen) {
+      pendingReqs.delete(reqId);
+      reject(new Error("prover worker unavailable"));
+      return;
+    }
+    proverWorker.postMessage({
+      type: "prove",
+      reqId,
+      inputMask: inputMask >>> 0,
+      numTics,
+      experimental: Boolean(experimental),
+      logInvRate: rate,
+    });
+  });
 }
 
 async function main() {
-  try {
-    bootLog.textContent = "Loading zkdoom_wasm.wasm (PolkaVM->WASM JIT + Ligerito v0.9.0 HVZK)...";
-    await init();
-    bootLog.textContent += "\nFetching 64-bit doom.polkavm (1.0 MB) & doom1.wad (4.1 MB)...";
-    let [progBytes, wadBytes] = await Promise.all([
-      fetchWithProgress("./roms/doom.polkavm", "doom.polkavm"),
-      fetchWithProgress("./roms/doom1.wad", "doom1.wad"),
-    ]);
-    wadBytesRef = wadBytes;
-    progHashHex = blake3_hex("zkdoom-prog", progBytes);
-    wadHashHex = blake3_hex("zkdoom-wad", wadBytes);
+  const params = new URLSearchParams(location.search);
+  const benchMode = params.get("bench") === "1";
+  const hw = Math.max(1, navigator.hardwareConcurrency || 4);
+  const reqThreads = parseInt(params.get("threads") || "", 10);
+  selectedThreads =
+    Number.isFinite(reqThreads) && reqThreads >= 1 && reqThreads <= 64
+      ? reqThreads
+      : hw;
+  if (!self.crossOriginIsolated) selectedThreads = 1;
+  populateThreadSelector(hw, selectedThreads);
 
-    bootLog.textContent += "\nJIT-compiling 165,507 PolkaVM instructions -> WASM 1.0 MVP...";
-    await new Promise((r) => setTimeout(r, 10));
-
-    const tJit = performance.now();
-    let jitWasmBytes = jit_compile_polkavm(progBytes);
-    const jitWasmLen = jitWasmBytes.length;
-    progBytes = null; // release 1 MB immediately (iOS memory hygiene)
-    const jitCompileMs = performance.now() - tJit;
-
-    const tInst = performance.now();
-    const { instance } = await WebAssembly.instantiate(jitWasmBytes, {
-      env: {
-        ecalli(idx) {
-          const a0 = Number(jit.r7.value & 0xffffffffn);
-          const a1 = Number(jit.r8.value & 0xffffffffn);
-          const a2 = Number(jit.r9.value & 0xffffffffn);
-          if (idx === 0) {
-            // ext_output_audio(addr, samples) -> 44,100 Hz stereo i16 PCM
-            pushDoomAudio(a0, a1);
-          } else if (idx === 1) {
-            // ext_output_video(addr, width, height) -> extract exact native 320x200 pixels
-            const base = a0 & MEM_MASK;
-            if (a1 === 640 && a2 === 400) {
-              for (let y = 0; y < 200; y++) {
-                const srcRow = base + (y * 2) * 640 * 4;
-                const dstRow = y * 320 * 4;
-                for (let x = 0; x < 320; x++) {
-                  const s = srcRow + (x * 2) * 4;
-                  const d = dstRow + x * 4;
-                  frameBgra[d]     = jitMem[s];
-                  frameBgra[d + 1] = jitMem[s + 1];
-                  frameBgra[d + 2] = jitMem[s + 2];
-                  frameBgra[d + 3] = jitMem[s + 3];
-                }
-              }
-            }
-          } else if (idx === 2) {
-            // ext_rom_read(ptr, off, len)
-            jitMem.set(wadBytesRef.subarray(a1, a1 + a2), a0 & MEM_MASK);
-          } else if (idx === 3) {
-            // ext_rom_size() -> a0
-            jit.r7.value = BigInt(wadBytesRef.length);
-          } else if (idx === 4) {
-            // ext_stdout(buf, len) -> a0
-            const src = a0 & MEM_MASK;
-            stdoutQueue += textDecoder.decode(jitMem.subarray(src, src + a1));
-            jit.r7.value = BigInt(a1);
-          } else {
-            throw new Error("unknown ecalli " + idx);
-          }
-        },
-      },
-    });
-    jitWasmBytes = null; // release 4 MB immediately (iOS memory hygiene)
-    jit = instance.exports;
-    jitMem = new Uint8Array(jit.memory.buffer);
-    const instMs = performance.now() - tInst;
-
-    const tBoot = performance.now();
-    jit.ext_initialize();
-    jitTickOnce();
-    const bootMs = performance.now() - tBoot;
-
-    btnMode.textContent = currentScheme().label;
-    btnMode.classList.toggle("active", currentScheme().id !== "20");
-    hashMeta.textContent = `PROG:${progHashHex.slice(0, 10)} WAD:${wadHashHex.slice(0, 10)}`;
-    appendLog(
-      `${ts()} [JIT MVP ] compiled doom.polkavm -> ${(jitWasmLen / 1024).toFixed(0)}KB WASM 1.0 in ${jitCompileMs.toFixed(0)}ms + init ${instMs.toFixed(0)}ms + DOOM boot ${bootMs.toFixed(0)}ms (cgas=${fmtGas(totalGasUsed)})`,
-      "log-ok"
-    );
-    appendLog(`${ts()} [COMMIT  ] prog_hash=${progHashHex}`, "log-dim");
-    appendLog(`${ts()} [COMMIT  ] wad_hash =${wadHashHex}`, "log-dim");
-
-    bootOverlay.classList.add("hidden");
-    setStatus("JIT 35FPS", "ok");
-    drawFrame();
-    captureCurrentFrameIntoBatch();
-
-    transport = createWorkerTransport(
-      progHashHex,
-      wadHashHex,
-      () => currentScheme().id,
-      () => {
-        if (!loggedWorkerReady) {
-          loggedWorkerReady = true;
-          appendLog(
-            `${ts()} [SERVICE ] Prover-as-a-Function ready: hudMetrics -> hashChain -> independentVerify -> workerProve (${currentScheme().tag})`,
-            "log-ok"
-          );
-        }
-        const s = currentScheme();
-        if ((chainBatchNum === 0 && batchCount > 0) || (autoProve && batchCount >= s.slots)) {
-          dispatchProveBatch();
-        }
-      }
-    );
-
-    btnProve.disabled = false;
-    btnMode.disabled = false;
-    btnAutoProve.disabled = false;
-    btnE1M1.disabled = false;
-    btnAudio.disabled = false;
-    btnZkSim.disabled = false;
-    btnTamper.disabled = false;
-    btnFps.disabled = false;
-    btnPause.disabled = false;
-    btnVerify.disabled = false;
-
-    fpsWindowStart = performance.now();
-    lastRafTime = 0;
-    window.requestAnimationFrame(rafLoop);
-  } catch (e) {
-    bootLog.textContent += `\n\nFATAL: ${e}`;
-    appendLog(`${ts()} [FATAL   ] ${e}`, "log-err");
-    setStatus("BOOT FAIL", "err");
+  const reqBatch = parseInt(params.get("batch") || "", 10);
+  if (Number.isFinite(reqBatch) && reqBatch >= 1 && reqBatch <= 64) {
+    batchTics = reqBatch;
+    if (!Array.from(selBatch.options).some((o) => Number(o.value) === batchTics)) {
+      const o = document.createElement("option");
+      o.value = String(batchTics);
+      o.textContent = `${batchTics}t`;
+      selBatch.appendChild(o);
+    }
+    selBatch.value = String(batchTics);
   }
+  const reqRate = parseInt(params.get("rate") || "", 10);
+  if (reqRate === 1 || reqRate === 2 || reqRate === 3) {
+    logInvRate = reqRate;
+    selRate.value = String(logInvRate);
+  }
+
+  const reqProve = params.get("prove");
+  if (reqProve === "off" || reqProve === "0") {
+    continuousMode = null;
+  } else if (reqProve === "100" || reqProve === "128") {
+    continuousMode = reqProve;
+  }
+  const reqLockstep = params.get("lockstep");
+  if (reqLockstep === "0" || reqLockstep === "false") {
+    lockstepMode = false;
+  } else if (reqLockstep === "1" || reqLockstep === "true") {
+    lockstepMode = true;
+  }
+  updatePoolUi();
+
+  const tLoad0 = performance.now();
+  await init();
+  const [doomElf, wadBytes, logicElf] = await Promise.all([
+    fetchBytes("./roms/doom_rv32i.elf"),
+    fetchBytes("./roms/doom1.wad"),
+    fetchBytes("./roms/doom_logic_rv32i.elf"),
+  ]);
+  logicElfBytes = logicElf;
+  await initProverWithFallback(selectedThreads);
+  const loadMs = performance.now() - tLoad0;
+
+  const tInit0 = performance.now();
+  doom = new LigeritoVmDoom(doomElf, wadBytes);
+  const initWallMs = performance.now() - tInit0;
+  blit(doom);
+
+  if (benchMode) {
+    const ENTER = 1 << 8;
+    const FWD = 1 << 0;
+    const RIGHT = 1 << 3;
+
+    const titleMs = [];
+    let titleCyc = 0;
+    let titleGas = 0;
+    for (let i = 0; i < 10; i++) {
+      const t0 = performance.now();
+      const s = doom.tick(0);
+      titleMs.push(performance.now() - t0);
+      titleCyc += s.cycles;
+      titleGas += s.gas;
+    }
+    const titleAvgMs = titleMs.reduce((a, b) => a + b, 0) / titleMs.length;
+    const titleAvgCyc = titleCyc / titleMs.length;
+
+    for (let k = 0; k < 4; k++) {
+      doom.tick(ENTER);
+      for (let w = 0; w < 4; w++) doom.tick(0);
+    }
+
+    const gameMs = [];
+    let gameCyc = 0, gameGas = 0, gameAlu = 0, gameBr = 0, gameRam = 0, gameMd = 0, lastHash = 0;
+    for (let i = 0; i < 20; i++) {
+      const mask = (i % 4 < 2) ? FWD : (FWD | RIGHT);
+      const t0 = performance.now();
+      const s = doom.tick(mask);
+      const dt = performance.now() - t0;
+      gameMs.push(dt);
+      gameCyc += s.cycles;
+      gameGas += s.gas;
+      gameAlu += s.alu_gas;
+      gameBr += s.branch_gas;
+      gameRam += s.ram_gas;
+      gameMd += s.muldiv_gas || 0;
+      lastHash = s.frame_hash >>> 0;
+      updateGasHud(s, dt);
+    }
+    blit(doom);
+    const gameAvgMs = gameMs.reduce((a, b) => a + b, 0) / gameMs.length;
+    const gameMinMs = Math.min(...gameMs);
+    const gameMaxMs = Math.max(...gameMs);
+    const gameAvgCyc = gameCyc / gameMs.length;
+    const gameAvgGas = gameGas / gameMs.length;
+
+    const oogCheck = doom.tick_with_gas_limit(FWD, 1_000_000);
+    const oogSummary = {
+      limit: 1_000_000,
+      out_of_gas: oogCheck.out_of_gas,
+      stopped_gas: Math.round(oogCheck.gas),
+      stopped_cycles: Math.round(oogCheck.cycles),
+      alu_gas: Math.round(oogCheck.alu_gas),
+      branch_gas: Math.round(oogCheck.branch_gas),
+      ram_gas: Math.round(oogCheck.ram_gas),
+    };
+
+    const proofResults = [];
+    if (params.get("skip_prove") !== "1") {
+      const benchBatch = batchTics;
+      const benchRate = logInvRate;
+      const runBenchProof = async (label, exp) => {
+        try {
+          const res = await proveOneTic(FWD | RIGHT, exp, benchBatch, benchRate);
+          const p = res.stats;
+          updateProverHudFromStats(p, exp, res.totalWallMs);
+          const tics = p.tics_proved || benchBatch;
+          const kb = p.proof_bytes / 1024;
+          proofResults.push({
+            mode: "Fast",
+            policy: label,
+            ok: p.ok,
+            batch_tics: tics,
+            log_inv_rate: p.log_inv_rate || benchRate,
+            cycles: p.cycles,
+            num_cycles_padded: p.num_cycles_padded,
+            gas_used: p.gas_used,
+            num_instrs: p.num_instrs,
+            log1: p.log1,
+            log2: p.log2,
+            proof_bytes: p.proof_bytes,
+            kb_per_tic: Number((kb / tics).toFixed(2)),
+            total_wall_ms: Number(res.totalWallMs.toFixed(1)),
+            prove_ms: Number(p.prove_ms.toFixed(1)),
+            verify_ms: Number(p.verify_ms.toFixed(1)),
+            proved_fps: Number(((tics * 1000) / Math.max(res.totalWallMs, 0.1)).toFixed(3)),
+            state_hash: "0x" + (p.state_hash >>> 0).toString(16).padStart(8, "0"),
+          });
+        } catch (e) {
+          proofResults.push({ mode: "Fast", policy: label, error: String(e) });
+        }
+      };
+      if (params.get("only128") !== "1") await runBenchProof("Release100", true);
+      if (params.get("rel128") === "1" || params.get("only128") === "1") await runBenchProof("Release128", false);
+    }
+
+    const report = {
+      done: true,
+      cross_origin_isolated: Boolean(self.crossOriginIsolated),
+      hardware_concurrency: hw,
+      rayon_threads: activeThreads,
+      batch_tics: batchTics,
+      log_inv_rate: logInvRate,
+      worker_prover: !useMainThreadFallback,
+      user_agent: navigator.userAgent,
+      load_ms: Number(loadMs.toFixed(1)),
+      doom_elf_bytes: doomElf.length,
+      wad_bytes: wadBytes.length,
+      logic_elf_bytes: logicElf.length,
+      code_instrs: doom.code_instrs,
+      init_ms: Number(initWallMs.toFixed(1)),
+      init_cycles: doom.init_cycles,
+      init_gas: doom.init_gas,
+      init_alu_gas: doom.init_alu_gas,
+      init_branch_gas: doom.init_branch_gas,
+      init_ram_gas: doom.init_ram_gas,
+      title_10: {
+        avg_ms: Number(titleAvgMs.toFixed(2)),
+        fps: Number((1000 / titleAvgMs).toFixed(3)),
+        avg_cycles: Math.round(titleAvgCyc),
+        avg_gas: Math.round(titleGas / titleMs.length),
+        mips: Number((titleAvgCyc / (titleAvgMs * 1000)).toFixed(2)),
+      },
+      gameplay_e1m1_20: {
+        avg_ms: Number(gameAvgMs.toFixed(2)),
+        min_ms: Number(gameMinMs.toFixed(2)),
+        max_ms: Number(gameMaxMs.toFixed(2)),
+        fps: Number((1000 / gameAvgMs).toFixed(3)),
+        avg_cycles: Math.round(gameAvgCyc),
+        avg_gas: Math.round(gameAvgGas),
+        gas_per_cycle: Number((gameAvgGas / gameAvgCyc).toFixed(3)),
+        alu_gas_pct: Number(((gameAlu / gameGas) * 100).toFixed(1)),
+        branch_gas_pct: Number(((gameBr / gameGas) * 100).toFixed(1)),
+        ram_gas_pct: Number(((gameRam / gameGas) * 100).toFixed(1)),
+        muldiv_gas_pct: Number(((gameMd / gameGas) * 100).toFixed(1)),
+        mips: Number((gameAvgCyc / (gameAvgMs * 1000)).toFixed(2)),
+        frame_hash: "0x" + lastHash.toString(16).padStart(8, "0"),
+      },
+      oog_check: oogSummary,
+      logic_proofs: proofResults,
+    };
+    benchEl.textContent = JSON.stringify(report, null, 2);
+    benchEl.style.display = "block";
+    statusEl.textContent =
+      `bench done · e1m1 ${report.gameplay_e1m1_20.fps} fps (${report.gameplay_e1m1_20.avg_ms}ms) · ` +
+      `alu ${report.gameplay_e1m1_20.alu_gas_pct}% br ${report.gameplay_e1m1_20.branch_gas_pct}% ram ${report.gameplay_e1m1_20.ram_gas_pct}% · oog=${oogSummary.out_of_gas}`;
+    window.__BENCH_RESULT = report;
+    return;
+  }
+
+  document.getElementById("btn-start").onclick = () => {
+    const ENTER = 1 << 8;
+    for (let k = 0; k < 4; k++) {
+      doom.tick(ENTER);
+      for (let w = 0; w < 4; w++) doom.tick(0);
+    }
+    blit(doom);
+  };
+
+  const fpsBtn = document.getElementById("btn-fps");
+  fpsBtn.onclick = () => {
+    uncapped = !uncapped;
+    fpsBtn.textContent = uncapped ? "Uncapped" : "35 fps";
+    fpsBtn.classList.toggle("active", uncapped);
+  };
+
+  const budgetBtns = document.querySelectorAll(".budget-btn");
+  for (const btn of budgetBtns) {
+    btn.onclick = () => {
+      for (const b of budgetBtns) b.classList.remove("active");
+      btn.classList.add("active");
+      gasBudget = Number(btn.dataset.limit) || 0;
+    };
+  }
+
+  const stepDoomOnce = (syncSuffix) => {
+    const t0 = performance.now();
+    const s = gasBudget > 0 ? doom.tick_with_gas_limit(heldMask, gasBudget) : doom.tick(heldMask);
+    const dt = performance.now() - t0;
+    if (!s.out_of_gas) {
+      blit(doom);
+      frameCount++;
+    }
+    updateGasHud(s, dt);
+    statusEl.textContent =
+      `frame ${frameCount} · ${(s.cycles / 1e6).toFixed(2)}M cyc · gas ${fmtGas(s.gas)} · ` +
+      `0x${(s.frame_hash >>> 0).toString(16).padStart(8, "0")}` +
+      (s.out_of_gas ? " · oog" : "") +
+      (syncSuffix || "");
+    return dt;
+  };
+
+  const kickProof = async (experimental, fromContinuous) => {
+    if (provingInFlight || !workerReady || workerBooting) return;
+    const gen = poolGen;
+    provingInFlight = true;
+    provingStartedAt = performance.now();
+    const curBatch = batchTics;
+    const curRate = logInvRate;
+    proverBadge.textContent = `proving #${proofsTotal + 1}`;
+    proverBadge.className = "badge proving";
+    try {
+      const res = await proveOneTic(heldMask || 1, experimental, curBatch, curRate);
+      if (gen !== poolGen) return;
+      provingInFlight = false;
+      updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+    } catch (e) {
+      if (gen !== poolGen) return;
+      provingInFlight = false;
+      if (String(e) !== "prover worker restarted") {
+        proverBadge.textContent = "error";
+        proverBadge.className = "badge oog";
+        proofEl.innerHTML = `<span class="err">${String(e)}</span>`;
+      }
+    }
+    if (gen === poolGen && fromContinuous && continuousMode !== null && workerReady && !workerBooting) {
+      setTimeout(() => kickProof(continuousMode === "100", true), 0);
+    }
+  };
+
+  const setContinuousMode = (mode) => {
+    continuousMode = mode;
+    updatePoolUi();
+    if (mode !== null) {
+      kickProof(mode === "100", true);
+    } else if (!provingInFlight && workerReady) {
+      proverBadge.textContent = `idle (${activeThreads}T)`;
+      proverBadge.className = "badge ok";
+    }
+  };
+
+  btnProveOff.onclick = () => setContinuousMode(null);
+  btnCont100.onclick = () => setContinuousMode("100");
+  btnCont128.onclick = () => setContinuousMode("128");
+  btnProveOnce.onclick = () => kickProof(false, false);
+  btnSync.onclick = () => {
+    lockstepMode = !lockstepMode;
+    updatePoolUi();
+  };
+
+  selBatch.onchange = () => {
+    batchTics = Math.max(1, parseInt(selBatch.value, 10) || 6);
+    recentBatches.length = 0;
+    verifiedCredits = Math.min(verifiedCredits, batchTics * 2);
+    updatePoolUi();
+  };
+
+  selRate.onchange = () => {
+    logInvRate = Math.max(1, Math.min(3, parseInt(selRate.value, 10) || 1));
+    recentBatches.length = 0;
+    updatePoolUi();
+  };
+
+  selThreads.onchange = async () => {
+    const want = Math.max(1, parseInt(selThreads.value, 10) || 1);
+    selectedThreads = want;
+    recentBatches.length = 0;
+    try {
+      await spawnProverWorker(want);
+      if (continuousMode !== null) kickProof(continuousMode === "100", true);
+    } catch (e) {
+      proverBadge.textContent = "pool err";
+      proverBadge.className = "badge oog";
+      proofEl.innerHTML = `<span class="err">failed to respawn ${want}T worker: ${String(e)}</span>`;
+    }
+  };
+
+  setInterval(() => {
+    if (provingInFlight) {
+      const elapsed = performance.now() - provingStartedAt;
+      proverBadge.textContent = `proving #${proofsTotal + 1} · ${(elapsed / 1000).toFixed(1)}s`;
+    }
+  }, 100);
+
+  const TIC_MS = 1000 / 35;
+  const stepLoop = () => {
+    if (lockstepMode && continuousMode !== null) {
+      if (verifiedCredits > 0) {
+        verifiedCredits--;
+        const dt = stepDoomOnce(` · lockstep (${verifiedCredits} cr)`);
+        updatePoolUi();
+        const targetMs = Math.max(TIC_MS, 1000 / Math.max(rollingProvedFps, 0.5));
+        setTimeout(stepLoop, Math.max(0, targetMs - dt));
+      } else {
+        updatePoolUi();
+        statusEl.textContent = `frame ${frameCount} · lockstep — waiting for verified proof`;
+        setTimeout(stepLoop, 40);
+      }
+      return;
+    }
+    const dt = stepDoomOnce("");
+    const delay = uncapped ? 0 : Math.max(0, TIC_MS - dt);
+    setTimeout(stepLoop, delay);
+  };
+  statusEl.textContent =
+    `booted in ${initWallMs.toFixed(0)}ms · ${(doom.init_cycles / 1e6).toFixed(1)}M cyc · ${fmtGas(doom.init_gas)} gas`;
+  setTimeout(stepLoop, 0);
+  if (continuousMode !== null) kickProof(continuousMode === "100", true);
 }
 
-main();
+main().catch((e) => {
+  statusEl.innerHTML = `<span class="err">fatal: ${String(e)}</span>`;
+  benchEl.textContent = JSON.stringify({ done: true, error: String(e) });
+  benchEl.style.display = "block";
+});
 </script>
 </body>
 </html>

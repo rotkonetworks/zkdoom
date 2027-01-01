@@ -9,8 +9,12 @@
 //!   (`prove_vm_bitz` + `verify_vm_bitz`).
 
 use ligerito_vm::{
-    prove_vm_bitz_with_rate, simulate, verify_vm_bitz, AdmissionPolicy, FastMachine, Program,
+    prove_vm_bitz_with_rate, simulate, AdmissionPolicy, BitzVmProof, FastMachine, Program,
+    Statement, VmError,
 };
+use ligerito_vm::verify_vm_bitz;
+#[cfg(feature = "webgpu")]
+use ligerito_vm::{prove_vm_bitz_with_rate_webgpu_async, WebGpuBitzPcs};
 use wasm_bindgen::prelude::*;
 
 #[cfg(all(target_arch = "wasm32", feature = "wasm-parallel"))]
@@ -354,6 +358,17 @@ pub struct LogicProofStats {
     pub kills: u32,
 }
 
+/// Prepared (measured + simulated) proof batch, ready for CPU or WebGPU proving.
+struct PreparedProof {
+    stmt: Statement,
+    policy: AdmissionPolicy,
+    grind_bits: u32,
+    rate: usize,
+    raw_cycles: u64,
+    num_cycles_padded: usize,
+    tics: u32,
+}
+
 /// Stateful RV32I DOOM game-logic prover backed directly by `ligerito_vm::prove_vm` + `verify_vm`.
 #[wasm_bindgen]
 pub struct LigeritoVmLogicProver {
@@ -361,6 +376,10 @@ pub struct LigeritoVmLogicProver {
     ram: Vec<(u32, u32)>,
     sp_init: u32,
     state_addr: u32,
+    /// Resident WebGPU BitZ prover (`cm_1` + bucketed GKR + `cm_2` on GPU).
+    /// `None` until `init_webgpu()` succeeds; proving falls back to CPU.
+    #[cfg(feature = "webgpu")]
+    gpu_pcs: Option<WebGpuBitzPcs>,
 }
 
 #[wasm_bindgen]
@@ -390,6 +409,80 @@ impl LigeritoVmLogicProver {
         self.step_and_prove_batch_inner(input_mask, num_tics, false, experimental, log_inv_rate)
             .map_err(|e| JsValue::from_str(&e))
     }
+
+    /// Try to bring up a resident WebGPU BitZ prover (shared `wgpu::Device` +
+    /// `WebGpuProver` + `WebGpuGkrProver`). Returns `true` on success and keeps
+    /// `self` on the CPU path otherwise; proving never fails just because the
+    /// GPU adapter is unavailable.
+    #[cfg(feature = "webgpu")]
+    pub async fn init_webgpu(&mut self) -> bool {
+        match WebGpuBitzPcs::new_async().await {
+            Ok(pcs) => {
+                self.gpu_pcs = Some(pcs);
+                true
+            }
+            Err(_) => {
+                self.gpu_pcs = None;
+                false
+            }
+        }
+    }
+
+    /// `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
+    pub fn webgpu_adapter(&self) -> String {
+        #[cfg(feature = "webgpu")]
+        {
+            if self.gpu_pcs.is_some() {
+                return "webgpu".to_string();
+            }
+        }
+        "cpu".to_string()
+    }
+
+    /// Async proving path: uses the resident WebGPU prover when bound and
+    /// falls back to the synchronous CPU prover otherwise (same prepare /
+    /// verify / commit pipeline as the sync path).
+    pub async fn step_and_prove_batch_async(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<LogicProofStats, JsValue> {
+        let prep = self
+            .prepare_prove_batch(input_mask, num_tics, experimental, log_inv_rate)
+            .map_err(|e| JsValue::from_str(&e))?;
+        #[cfg(feature = "webgpu")]
+        if let Some(gpu_pcs) = self.gpu_pcs.as_ref() {
+            let t0 = now_ms();
+            let proof = prove_vm_bitz_with_rate_webgpu_async(
+                gpu_pcs,
+                &self.program,
+                &prep.stmt,
+                prep.policy,
+                prep.grind_bits,
+                prep.rate,
+            )
+            .await
+            .map_err(|e: VmError| JsValue::from_str(&format!("prove_vm_bitz_with_rate_webgpu_async: {e}")))?;
+            let prove_ms = now_ms() - t0;
+            return self
+                .finish_prove_batch(prep, proof, prove_ms)
+                .map_err(|e| JsValue::from_str(&e));
+        }
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate(
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        )
+        .map_err(|e: VmError| JsValue::from_str(&format!("prove_vm_bitz_with_rate: {e}")))?;
+        let prove_ms = now_ms() - t0;
+        self.finish_prove_batch(prep, proof, prove_ms)
+            .map_err(|e| JsValue::from_str(&e))
+    }
 }
 
 impl LigeritoVmLogicProver {
@@ -409,6 +502,8 @@ impl LigeritoVmLogicProver {
             ram,
             sp_init,
             state_addr,
+            #[cfg(feature = "webgpu")]
+            gpu_pcs: None,
         })
     }
 
@@ -448,14 +543,15 @@ impl LigeritoVmLogicProver {
         self.step_and_prove_batch_inner(input_mask, 1, hvzk, experimental, 3)
     }
 
-    pub fn step_and_prove_batch_inner(
-        &mut self,
+    /// Shared prepare step for both CPU and WebGPU proving: measures the batch,
+    /// runs the padded `simulate`, and picks the admission policy / grind.
+    fn prepare_prove_batch(
+        &self,
         input_mask: u32,
         num_tics: u32,
-        _hvzk: bool,
         experimental: bool,
         log_inv_rate: u32,
-    ) -> Result<LogicProofStats, String> {
+    ) -> Result<PreparedProof, String> {
         let tics = num_tics.clamp(1, 64);
         let rate = log_inv_rate.clamp(1, 3) as usize;
         let (raw_cycles, _, _) = self.measure_cycles_batch(input_mask, tics)?;
@@ -476,20 +572,43 @@ impl LigeritoVmLogicProver {
         )
         .map_err(|e| format!("simulate: {e}"))?;
 
-        let policy = if experimental {
-            AdmissionPolicy::Release100
-        } else {
-            AdmissionPolicy::Release128
-        };
-        let grind_bits = 12;
+        Ok(PreparedProof {
+            stmt,
+            policy: if experimental {
+                AdmissionPolicy::Release100
+            } else {
+                AdmissionPolicy::Release128
+            },
+            grind_bits: 12,
+            rate,
+            raw_cycles,
+            num_cycles_padded,
+            tics,
+        })
+    }
 
-        let t0 = now_ms();
-        let proof = prove_vm_bitz_with_rate(&self.program, &stmt, policy, grind_bits, rate)
-            .map_err(|e| format!("prove_vm_bitz_with_rate: {e}"))?;
-        let prove_ms = now_ms() - t0;
-
+    /// Shared finish step: CPU-verify the proof, commit the final RAM only
+    /// when verification passes, and build the stats payload.
+    fn finish_prove_batch(
+        &mut self,
+        prep: PreparedProof,
+        proof: BitzVmProof,
+        prove_ms: f64,
+    ) -> Result<LogicProofStats, String> {
+        let PreparedProof {
+            stmt,
+            policy,
+            grind_bits: _,
+            rate: _,
+            raw_cycles,
+            num_cycles_padded,
+            tics,
+        } = prep;
         let t1 = now_ms();
+        // `verify_vm_bitz` returns `Result<(), VerifyError>` since the
+        // verifier-bounds patch (ligerito-vm 0002, #7): `Ok(())` == valid.
         let ok = verify_vm_bitz(&self.program, &stmt, &proof, policy)
+            .map(|()| true)
             .map_err(|e| format!("verify_vm_bitz: {e}"))?;
         let verify_ms = now_ms() - t1;
 
@@ -524,5 +643,27 @@ impl LigeritoVmLogicProver {
             ammo: read_field(20) as i32,
             kills: read_field(24),
         })
+    }
+
+    pub fn step_and_prove_batch_inner(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        _hvzk: bool,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<LogicProofStats, String> {
+        let prep = self.prepare_prove_batch(input_mask, num_tics, experimental, log_inv_rate)?;
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate(
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        )
+        .map_err(|e: VmError| format!("prove_vm_bitz_with_rate: {e}"))?;
+        let prove_ms = now_ms() - t0;
+        self.finish_prove_batch(prep, proof, prove_ms)
     }
 }
