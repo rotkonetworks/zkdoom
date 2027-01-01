@@ -34,9 +34,26 @@ export class LigeritoVmDoom {
 export class LigeritoVmLogicProver {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Try to bring up a resident WebGPU BitZ prover (shared `wgpu::Device` +
+     * `WebGpuProver` + `WebGpuGkrProver`). Returns `true` on success and keeps
+     * `self` on the CPU path otherwise; proving never fails just because the
+     * GPU adapter is unavailable.
+     */
+    init_webgpu(): Promise<boolean>;
     constructor(logic_elf_bytes: Uint8Array);
     step_and_prove(input_mask: number, hvzk: boolean, experimental: boolean): LogicProofStats;
     step_and_prove_batch(input_mask: number, num_tics: number, experimental: boolean, log_inv_rate: number): LogicProofStats;
+    /**
+     * Async proving path: uses the resident WebGPU prover when bound and
+     * falls back to the synchronous CPU prover otherwise (same prepare /
+     * verify / commit pipeline as the sync path).
+     */
+    step_and_prove_batch_async(input_mask: number, num_tics: number, experimental: boolean, log_inv_rate: number): Promise<LogicProofStats>;
+    /**
+     * `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
+     */
+    webgpu_adapter(): string;
 }
 
 /**
@@ -84,7 +101,131 @@ export class TickStats {
     ram_gas: number;
 }
 
+/**
+ * Persistent browser WebGPU Ligerito prover sharing one `GPUDevice` and compiled WGSL pipelines.
+ */
+export class WebGpuLigeritoProver {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Active WebGPU adapter name.
+     */
+    adapter_name(): string;
+    /**
+     * Active wgpu backend name (e.g. `"BrowserWebGpu"`).
+     */
+    backend(): string;
+    /**
+     * Request a high-performance WebGPU adapter and compile Ligerito's WGSL compute pipelines.
+     */
+    static create(): Promise<WebGpuLigeritoProver>;
+    /**
+     * Probed `max_buffer_size` in bytes.
+     */
+    max_buffer_size(): bigint;
+    /**
+     * Probed `max_storage_buffer_binding_size` in bytes.
+     */
+    max_storage_buffer_binding_size(): number;
+    /**
+     * Prove a `BinaryElem32` polynomial on WebGPU and return bincode-serialized proof bytes
+     * (async GPU drop-in for `prove()`).
+     */
+    prove(polynomial: Uint32Array, config_size: number, transcript?: string | null): Promise<Uint8Array>;
+    /**
+     * Prove a `BinaryElem32` polynomial on WebGPU and return `postcard`-serialized proof bytes.
+     */
+    prove_postcard(polynomial: Uint32Array, config_size: number, transcript?: string | null): Promise<Uint8Array>;
+    /**
+     * Prove a `BinaryElem32` polynomial with explicit evaluation claims on WebGPU and return
+     * `postcard`-serialized `FinalizedLigeritoProof` bytes.
+     */
+    prove_with_evaluations_postcard(polynomial: Uint32Array, eval_indices: Uint32Array, config_size: number, stmt_label: string, stmt: Uint8Array, transcript?: string | null): Promise<Uint8Array>;
+    /**
+     * Prove an HVZK `ZkLayout` commitment with public evaluation claims on WebGPU and return
+     * `postcard`-serialized `FinalizedLigeritoProof` bytes (matching `zkdoom` HVZK schemes).
+     */
+    prove_zk_postcard(public_words: Uint32Array, private_witness: Uint32Array, config_size: number, public_rows: number, stmt_label: string, stmt: Uint8Array, transcript?: string | null): Promise<Uint8Array>;
+}
+
+/**
+ * Generate random polynomial and prove it entirely within WASM
+ *
+ * This avoids copying large polynomials from JS to WASM, which is crucial
+ * for large sizes like 2^28 (1GB of data).
+ *
+ * # Arguments
+ * * `config_size` - Log2 of polynomial size (12, 16, 20, 24, 28, 30)
+ * * `seed` - Random seed for reproducibility
+ * * `transcript` - Optional transcript type: "blake3" (default), "sha256", "merlin", or "blake2b"
+ *
+ * # Returns
+ * Serialized proof bytes
+ */
+export function generate_and_prove(config_size: number, seed: bigint, transcript?: string | null): Uint8Array;
+
+/**
+ * Get the expected polynomial size for a given config
+ *
+ * # Example (JavaScript)
+ * ```javascript
+ * const size = get_polynomial_size(12); // Returns 4096 (2^12)
+ * ```
+ */
+export function get_polynomial_size(config_size: number): number;
+
+/**
+ * Initialize the WASM module (sets up panic hook for better error messages)
+ */
+export function init(): void;
+
 export function initThreadPool(num_threads: number): Promise<any>;
+
+/**
+ * Check whether a WebGPU adapter is available in the current browser context.
+ */
+export function is_webgpu_available(): Promise<boolean>;
+
+/**
+ * Generate a Ligerito proof from a polynomial
+ *
+ * # Arguments
+ * * `polynomial` - Polynomial coefficients as u32 array
+ * * `config_size` - Log2 of polynomial size (12, 20, or 24)
+ * * `transcript` - Optional transcript type: "blake3" (default), "sha256", "merlin", or "blake2b"
+ *
+ * # Returns
+ * Serialized proof bytes
+ *
+ * # Example (JavaScript)
+ * ```javascript
+ * const polynomial = new Uint32Array(4096); // 2^12
+ * // Fill with data...
+ * const proof = prove(polynomial, 12, "blake3");
+ * ```
+ */
+export function prove(polynomial: Uint32Array, config_size: number, transcript?: string | null): Uint8Array;
+
+/**
+ * Verify a Ligerito proof
+ *
+ * # Arguments
+ * * `proof_bytes` - Serialized proof bytes (from `prove()`)
+ * * `config_size` - Log2 of polynomial size (12, 20, or 24)
+ * * `transcript` - Optional transcript type: "blake3" (default), "sha256", "merlin", or "blake2b"
+ *   Must match the transcript used when generating the proof!
+ *
+ * # Returns
+ * true if proof is valid, false otherwise
+ *
+ * # Example (JavaScript)
+ * ```javascript
+ * const isValid = verify(proofBytes, 12, "blake3");
+ * console.log('Valid:', isValid);
+ * ```
+ */
+export function verify(proof_bytes: Uint8Array, config_size: number, transcript?: string | null): boolean;
 
 export class wbg_rayon_PoolBuilder {
     private constructor();
@@ -188,25 +329,52 @@ export interface InitOutput {
     readonly __wbg_set_tickstats_ram_gas: (a: number, b: number) => void;
     readonly __wbg_tickstats_free: (a: number, b: number) => void;
     readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
+    readonly __wbg_webgpuligeritoprover_free: (a: number, b: number) => void;
+    readonly generate_and_prove: (a: number, b: bigint, c: number, d: number) => [number, number, number, number];
+    readonly get_polynomial_size: (a: number) => [number, number, number];
+    readonly init: () => void;
     readonly initThreadPool: (a: number) => any;
+    readonly is_webgpu_available: () => any;
     readonly ligeritovmdoom_console_tail: (a: number) => [number, number];
     readonly ligeritovmdoom_new: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly ligeritovmdoom_rgba_bytes: (a: number) => [number, number];
     readonly ligeritovmdoom_tick: (a: number, b: number) => [number, number, number];
     readonly ligeritovmdoom_tick_with_gas_limit: (a: number, b: number, c: number) => [number, number, number];
+    readonly ligeritovmlogicprover_init_webgpu: (a: number) => any;
     readonly ligeritovmlogicprover_new: (a: number, b: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
+    readonly ligeritovmlogicprover_step_and_prove_batch_async: (a: number, b: number, c: number, d: number, e: number) => any;
+    readonly ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, number];
+    readonly prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
     readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
+    readonly webgpuligeritoprover_adapter_name: (a: number) => [number, number];
+    readonly webgpuligeritoprover_backend: (a: number) => [number, number];
+    readonly webgpuligeritoprover_create: () => any;
+    readonly webgpuligeritoprover_max_buffer_size: (a: number) => bigint;
+    readonly webgpuligeritoprover_max_storage_buffer_binding_size: (a: number) => number;
+    readonly webgpuligeritoprover_prove: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
+    readonly webgpuligeritoprover_prove_postcard: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
+    readonly webgpuligeritoprover_prove_with_evaluations_postcard: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => any;
+    readonly webgpuligeritoprover_prove_zk_postcard: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => any;
+    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___js_sys_555293cdc28e193b___Function_fn_wasm_bindgen_e3c0b8c11305c2___JsValue_____wasm_bindgen_e3c0b8c11305c2___sys__Undefined___js_sys_555293cdc28e193b___Function_fn_wasm_bindgen_e3c0b8c11305c2___JsValue_____wasm_bindgen_e3c0b8c11305c2___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue__core_c07061ee534f5fd6___result__Result_____wasm_bindgen_e3c0b8c11305c2___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___js_sys_555293cdc28e193b___futures__task__wait_async_polyfill__MessageEvent______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue______true__118: (a: number, b: number, c: any) => void;
     readonly memory: WebAssembly.Memory;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_destroy_closure: (a: number, b: number) => void;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_thread_destroy: (a?: number, b?: number, c?: number) => void;
     readonly __wbindgen_start: (a: number) => void;
