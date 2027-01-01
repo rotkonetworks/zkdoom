@@ -10,6 +10,8 @@
 use std::marker::PhantomData;
 
 use ligerito::eval_proof::EvalClaim;
+#[cfg(feature = "webgpu")]
+use ligerito::WebGpuProver;
 use ligerito::{
     FiatShamir, FinalizedLigeritoProof, ProverConfig, Transcript, VerifierConfig, ZkLayout,
     hardcoded_config_16, hardcoded_config_16_verifier, hardcoded_config_20,
@@ -429,6 +431,104 @@ fn prove_hvzk_common(
     Ok((proof, Vec::new(), claims.len() as u32))
 }
 
+#[cfg(feature = "webgpu")]
+async fn prove_hvzk_webgpu_common(
+    gpu: &WebGpuProver,
+    cfg: &ProverConfig<BinaryElem32, BinaryElem128>,
+    vcfg: &VerifierConfig,
+    stmt_label: &[u8],
+    packed: &[u8],
+    meta: &BatchMeta,
+    batch_hash: &[u8; 32],
+    stmt: &[u8],
+) -> Result<(FinalizedLigeritoProof<BinaryElem32, BinaryElem128>, Vec<u8>, u32), String> {
+    let layout = ZkLayout::for_config(vcfg, 1).map_err(|e| format!("zk layout: {e:?}"))?;
+    let secret_witness = unpack_witness(packed, layout.private_capacity());
+    let pub_words = meta.zk_public_words(batch_hash);
+    let claims: Vec<EvalClaim<BinaryElem32>> = pub_words
+        .iter()
+        .enumerate()
+        .map(|(slot, &value)| EvalClaim {
+            index: layout.public_index(slot),
+            value,
+        })
+        .collect();
+    let mut fs = FiatShamir::new_blake3();
+    fs.absorb_bytes(stmt_label, stmt);
+    let mut rng = rand::thread_rng();
+    let proof = gpu
+        .prove_zk_with_evaluations_async(cfg, &layout, &pub_words, &secret_witness, &claims, fs, &mut rng)
+        .await
+        .map_err(|e| format!("webgpu hvzk prove: {e}"))?;
+    Ok((proof, Vec::new(), claims.len() as u32))
+}
+
+#[cfg(feature = "webgpu")]
+async fn prove_pcs_webgpu(
+    gpu: &WebGpuProver,
+    mode: &str,
+    cfg: &ProverConfig<BinaryElem32, BinaryElem128>,
+    packed: &[u8],
+    meta: &BatchMeta,
+    batch_hash: &[u8; 32],
+    stmt: &[u8],
+) -> Result<(FinalizedLigeritoProof<BinaryElem32, BinaryElem128>, Vec<u8>, u32), String> {
+    match mode {
+        "16" => {
+            let poly = unpack_poly(packed, SLOT_ELEMS);
+            let mut fs = FiatShamir::new_blake3();
+            fs.absorb_bytes(Fast16::STMT_LABEL, stmt);
+            let (proof, claims) = gpu
+                .prove_with_post_commit_claims_async(cfg, &poly, fs, select_post_commit_16)
+                .await
+                .map_err(|e| format!("webgpu ligerito16 prove: {e}"))?;
+            let vals: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
+            Ok((proof, encode_u32_elems(&vals), vals.len() as u32))
+        }
+        "20" => {
+            let poly = unpack_poly(packed, BATCH20_ELEMS);
+            let mut fs = FiatShamir::new_blake3();
+            fs.absorb_bytes(Fast20::STMT_LABEL, stmt);
+            let fc = meta.frame_count as usize;
+            let (proof, claims) = gpu
+                .prove_with_post_commit_claims_async(cfg, &poly, fs, |tr| {
+                    select_post_commit_20(fc, tr)
+                })
+                .await
+                .map_err(|e| format!("webgpu ligerito20 prove: {e}"))?;
+            let vals: Vec<BinaryElem32> = claims.iter().map(|c| c.value).collect();
+            Ok((proof, encode_u32_elems(&vals), vals.len() as u32))
+        }
+        "20_hvzk" => {
+            prove_hvzk_webgpu_common(
+                gpu,
+                cfg,
+                &Hvzk20::verifier_config(),
+                Hvzk20::STMT_LABEL,
+                packed,
+                meta,
+                batch_hash,
+                stmt,
+            )
+            .await
+        }
+        "24_hvzk" => {
+            prove_hvzk_webgpu_common(
+                gpu,
+                cfg,
+                &Hvzk24::verifier_config(),
+                Hvzk24::STMT_LABEL,
+                packed,
+                meta,
+                batch_hash,
+                stmt,
+            )
+            .await
+        }
+        other => Err(format!("unknown scheme: {other}")),
+    }
+}
+
 fn verify_hvzk_common(
     vcfg: &VerifierConfig,
     stmt_label: &[u8],
@@ -536,22 +636,16 @@ impl ProofScheme for Hvzk24 {
     }
 }
 
-/// Generic pure prover-as-a-function parameterized by `S: ProofScheme`.
-fn prove_and_sign<S: ProofScheme>(
-    cfg: &ProverConfig<BinaryElem32, BinaryElem128>,
+fn finalize_and_sign_bundle<S: ProofScheme>(
+    proof: FinalizedLigeritoProof<BinaryElem32, BinaryElem128>,
+    opened_vals_bytes: Vec<u8>,
+    audited_claims: u32,
+    prove_ms: f64,
+    backend: &'static str,
+    batch_hash: [u8; 32],
     wots_slot: &mut u64,
-    packed: &[u8],
     meta: &BatchMeta,
 ) -> Result<BatchProofBundle, JsValue> {
-    let active = S::active_byte_len(packed.len(), meta.frame_count);
-    let batch_hash = blake3_hash(S::BATCH_LABEL, &packed[..active]);
-    let stmt = meta.statement(&batch_hash);
-
-    let t_prove = now_ms();
-    let (proof, opened_vals_bytes, audited_claims) =
-        S::prove_pcs(cfg, packed, meta, &batch_hash, &stmt).map_err(|e| JsValue::from_str(&e))?;
-    let prove_ms = now_ms() - t_prove;
-
     let ligerito_root = proof.initial_ligero_cm.root.root.unwrap_or([0u8; 32]);
     let proof_bytes = postcard::to_allocvec(&proof)
         .map_err(|e| JsValue::from_str(&format!("proof serialize: {e:?}")))?;
@@ -584,6 +678,7 @@ fn prove_and_sign<S: ProofScheme>(
         proof_bytes_len: (proof_bytes.len() + claims_wire + SIGNATURE_BYTES) as u32,
         prove_ms,
         wots_ms,
+        backend: backend.to_string(),
         batch_hash_hex: hex_bytes(&batch_hash),
         prev_hash_hex: hex_bytes(&meta.prev_hash),
         ligerito_root_hex: hex_bytes(&ligerito_root),
@@ -594,6 +689,77 @@ fn prove_and_sign<S: ProofScheme>(
         wots_domain_bytes: encode_domain(&kp.domain),
         wots_sig_bytes: sig_bytes.to_vec(),
     })
+}
+
+/// Generic pure prover-as-a-function parameterized by `S: ProofScheme`.
+fn prove_and_sign<S: ProofScheme>(
+    cfg: &ProverConfig<BinaryElem32, BinaryElem128>,
+    wots_slot: &mut u64,
+    packed: &[u8],
+    meta: &BatchMeta,
+) -> Result<BatchProofBundle, JsValue> {
+    let active = S::active_byte_len(packed.len(), meta.frame_count);
+    let batch_hash = blake3_hash(S::BATCH_LABEL, &packed[..active]);
+    let stmt = meta.statement(&batch_hash);
+
+    let t_prove = now_ms();
+    let (proof, opened_vals_bytes, audited_claims) =
+        S::prove_pcs(cfg, packed, meta, &batch_hash, &stmt).map_err(|e| JsValue::from_str(&e))?;
+    let prove_ms = now_ms() - t_prove;
+
+    finalize_and_sign_bundle::<S>(
+        proof,
+        opened_vals_bytes,
+        audited_claims,
+        prove_ms,
+        "cpu",
+        batch_hash,
+        wots_slot,
+        meta,
+    )
+}
+
+#[cfg(feature = "webgpu")]
+async fn prove_and_sign_webgpu_or_cpu<S: ProofScheme>(
+    gpu: Option<&WebGpuProver>,
+    mode: &str,
+    cfg: &ProverConfig<BinaryElem32, BinaryElem128>,
+    wots_slot: &mut u64,
+    packed: &[u8],
+    meta: &BatchMeta,
+) -> Result<BatchProofBundle, JsValue> {
+    let active = S::active_byte_len(packed.len(), meta.frame_count);
+    let batch_hash = blake3_hash(S::BATCH_LABEL, &packed[..active]);
+    let stmt = meta.statement(&batch_hash);
+
+    let t_prove = now_ms();
+    let (proof, opened_vals_bytes, audited_claims, backend) = if let Some(gpu_prover) = gpu {
+        match prove_pcs_webgpu(gpu_prover, mode, cfg, packed, meta, &batch_hash, &stmt).await {
+            Ok((p, vals, n)) => (p, vals, n, "webgpu"),
+            Err(_) => {
+                // Automatic CPU fallback if WebGPU fails (e.g. device lost or binding limit exceeded).
+                let (p, vals, n) = S::prove_pcs(cfg, packed, meta, &batch_hash, &stmt)
+                    .map_err(|e| JsValue::from_str(&e))?;
+                (p, vals, n, "cpu-fallback")
+            }
+        }
+    } else {
+        let (p, vals, n) = S::prove_pcs(cfg, packed, meta, &batch_hash, &stmt)
+            .map_err(|e| JsValue::from_str(&e))?;
+        (p, vals, n, "cpu")
+    };
+    let prove_ms = now_ms() - t_prove;
+
+    finalize_and_sign_bundle::<S>(
+        proof,
+        opened_vals_bytes,
+        audited_claims,
+        prove_ms,
+        backend,
+        batch_hash,
+        wots_slot,
+        meta,
+    )
 }
 
 /// Generic standalone zero-trust verifier parameterized by `S: ProofScheme`.
@@ -811,6 +977,7 @@ pub struct BatchProofBundle {
     pub proof_bytes_len: u32,
     pub prove_ms: f64,
     pub wots_ms: f64,
+    backend: String,
     batch_hash_hex: String,
     prev_hash_hex: String,
     ligerito_root_hex: String,
@@ -824,6 +991,8 @@ pub struct BatchProofBundle {
 
 #[wasm_bindgen]
 impl BatchProofBundle {
+    #[wasm_bindgen(getter)]
+    pub fn backend(&self) -> String { self.backend.clone() }
     #[wasm_bindgen(getter)]
     pub fn batch_hash_hex(&self) -> String { self.batch_hash_hex.clone() }
     #[wasm_bindgen(getter)]
@@ -895,6 +1064,8 @@ pub struct DoomProver {
     cfg16: Option<ProverConfig<BinaryElem32, BinaryElem128>>,
     cfg20: Option<ProverConfig<BinaryElem32, BinaryElem128>>,
     cfg24: Option<ProverConfig<BinaryElem32, BinaryElem128>>,
+    #[cfg(feature = "webgpu")]
+    gpu: Option<WebGpuProver>,
     wots_slot: u64,
 }
 
@@ -908,8 +1079,48 @@ impl DoomProver {
             cfg16: None,
             cfg20: None,
             cfg24: None,
+            #[cfg(feature = "webgpu")]
+            gpu: None,
             wots_slot: 0,
         }
+    }
+
+    /// Attempt to initialize a persistent WebGPU prover on the browser's GPU.
+    /// Returns `true` if WebGPU is active, or `false` if unavailable (automatic CPU fallback).
+    #[cfg(feature = "webgpu")]
+    pub async fn init_webgpu(&mut self) -> bool {
+        match WebGpuProver::new_async().await {
+            Ok(prover) => {
+                self.gpu = Some(prover);
+                true
+            }
+            Err(_) => {
+                self.gpu = None;
+                false
+            }
+        }
+    }
+
+    /// Whether WebGPU proving is currently initialized and active.
+    pub fn webgpu_enabled(&self) -> bool {
+        #[cfg(feature = "webgpu")]
+        {
+            self.gpu.is_some()
+        }
+        #[cfg(not(feature = "webgpu"))]
+        {
+            false
+        }
+    }
+
+    /// Active proving backend label (adapter name + backend when WebGPU is active, else `"cpu"`).
+    pub fn webgpu_adapter(&self) -> String {
+        #[cfg(feature = "webgpu")]
+        if let Some(ref gpu) = self.gpu {
+            let caps = &gpu.device().capabilities;
+            return format!("{} ({})", caps.adapter_name, caps.backend);
+        }
+        "cpu".to_string()
     }
 
     /// Pre-warm the RS tables for a specific scheme (`"16"`, `"20"`, `"20_hvzk"`, `"24_hvzk"`).
@@ -961,6 +1172,66 @@ impl DoomProver {
             "24_hvzk" => {
                 let cfg = self.cfg24.get_or_insert_with(Hvzk24::prover_config);
                 prove_and_sign::<Hvzk24>(cfg, &mut self.wots_slot, packed_bytes, &meta)
+            }
+            other => Err(JsValue::from_str(&format!("unknown scheme: {other}"))),
+        }
+    }
+
+    /// Async WebGPU-accelerated prover with automatic CPU fallback when WebGPU is unavailable
+    /// or a scheme exceeds the browser adapter's buffer/binding limits.
+    #[cfg(feature = "webgpu")]
+    pub async fn prove_async(
+        &mut self,
+        mode: &str,
+        packed_bytes: &[u8],
+        batch_num: u32,
+        prev_hash_hex: &str,
+        frame_count: u32,
+        start_frame: u32,
+        end_frame: u32,
+        batch_gas: f64,
+        total_gas: f64,
+    ) -> Result<BatchProofBundle, JsValue> {
+        let meta = BatchMeta {
+            prog_hash: self.prog_hash,
+            wad_hash: self.wad_hash,
+            prev_hash: parse_hex_32(prev_hash_hex),
+            batch_num,
+            start_frame: if mode == "16" { end_frame } else { start_frame },
+            end_frame,
+            frame_count: if mode == "16" { 1 } else { frame_count },
+            batch_gas: batch_gas.max(0.0) as u64,
+            total_gas: total_gas.max(0.0) as u64,
+        };
+        let gpu = self.gpu.as_ref();
+        match mode {
+            "16" => {
+                let cfg = self.cfg16.get_or_insert_with(Fast16::prover_config);
+                prove_and_sign_webgpu_or_cpu::<Fast16>(
+                    gpu, mode, cfg, &mut self.wots_slot, packed_bytes, &meta,
+                )
+                .await
+            }
+            "20" => {
+                let cfg = self.cfg20.get_or_insert_with(Fast20::prover_config);
+                prove_and_sign_webgpu_or_cpu::<Fast20>(
+                    gpu, mode, cfg, &mut self.wots_slot, packed_bytes, &meta,
+                )
+                .await
+            }
+            "20_hvzk" => {
+                let cfg = self.cfg20.get_or_insert_with(Hvzk20::prover_config);
+                prove_and_sign_webgpu_or_cpu::<Hvzk20>(
+                    gpu, mode, cfg, &mut self.wots_slot, packed_bytes, &meta,
+                )
+                .await
+            }
+            "24_hvzk" => {
+                let cfg = self.cfg24.get_or_insert_with(Hvzk24::prover_config);
+                prove_and_sign_webgpu_or_cpu::<Hvzk24>(
+                    gpu, mode, cfg, &mut self.wots_slot, packed_bytes, &meta,
+                )
+                .await
             }
             other => Err(JsValue::from_str(&format!("unknown scheme: {other}"))),
         }

@@ -17,8 +17,19 @@ self.onmessage = async (ev) => {
       }
       if (prover) prover.free();
       prover = new DoomProver(msg.programHash, msg.wadHash);
+      let webgpu = false;
+      let adapter = "cpu";
+      if (!msg.disableWebGpu && typeof prover.init_webgpu === "function") {
+        try {
+          webgpu = await prover.init_webgpu();
+          adapter = prover.webgpu_adapter();
+        } catch (_err) {
+          webgpu = false;
+          adapter = "cpu";
+        }
+      }
       prover.warm(msg.initialMode || "20");
-      self.postMessage({ type: "ready", initialMode: msg.initialMode });
+      self.postMessage({ type: "ready", initialMode: msg.initialMode, webgpu, adapter });
       return;
     }
 
@@ -31,19 +42,33 @@ self.onmessage = async (ev) => {
     const mode = msg.mode || "20";
 
     if (msg.type === "prove") {
-      const bundle = prover.prove(
-        mode,
-        bytes,
-        msg.batchNum,
-        msg.prevHashHex,
-        msg.frameCount,
-        msg.startFrame,
-        msg.endFrame,
-        msg.batchGas,
-        msg.totalGas
-      );
+      const bundle =
+        typeof prover.prove_async === "function"
+          ? await prover.prove_async(
+              mode,
+              bytes,
+              msg.batchNum,
+              msg.prevHashHex,
+              msg.frameCount,
+              msg.startFrame,
+              msg.endFrame,
+              msg.batchGas,
+              msg.totalGas
+            )
+          : prover.prove(
+              mode,
+              bytes,
+              msg.batchNum,
+              msg.prevHashHex,
+              msg.frameCount,
+              msg.startFrame,
+              msg.endFrame,
+              msg.batchGas,
+              msg.totalGas
+            );
       const report = {
         mode,
+        backend: bundle.backend,
         batch_num: bundle.batch_num,
         start_frame: bundle.start_frame,
         end_frame: bundle.end_frame,
