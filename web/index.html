@@ -880,12 +880,22 @@ async function initProverWithFallback(threads) {
       }
     }
     fallbackLogicProver = new LigeritoVmLogicProver(logicElfBytes);
+    if (typeof fallbackLogicProver.init_webgpu === "function") {
+      try {
+        if (await fallbackLogicProver.init_webgpu()) proverBackend = "webgpu";
+      } catch (gpuErr) {
+        console.warn("Main-thread init_webgpu failed, CPU fallback:", gpuErr);
+      }
+    }
+    if (typeof fallbackLogicProver.webgpu_adapter === "function") {
+      proverBackend = fallbackLogicProver.webgpu_adapter() === "webgpu" ? "webgpu" : "cpu";
+    }
     activeThreads = mainThreads;
     workerReady = true;
     workerBooting = false;
-    proverBadge.textContent = `ready ${activeThreads}T`;
+    proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
     proverBadge.className = "badge ok";
-    proofEl.innerHTML = `<span class="warn">main-thread fallback (${activeThreads}T): ${String(err)}</span>`;
+    proofEl.innerHTML = `<span class="warn">main-thread fallback (${activeThreads}T, ${proverBackend}): ${String(err)}</span>`;
     updatePoolUi();
     return activeThreads;
   }
@@ -897,9 +907,11 @@ async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverrid
   const rate = Math.max(1, Math.min(3, rateOverride || logInvRate));
   if (useMainThreadFallback) {
     const t0 = performance.now();
-    const s = typeof fallbackLogicProver.step_and_prove_batch === "function"
-      ? fallbackLogicProver.step_and_prove_batch(inputMask >>> 0, numTics, experimental, rate)
-      : fallbackLogicProver.step_and_prove(inputMask >>> 0, false, experimental);
+    const s = typeof fallbackLogicProver.step_and_prove_batch_async === "function"
+      ? await fallbackLogicProver.step_and_prove_batch_async(inputMask >>> 0, numTics, experimental, rate)
+      : typeof fallbackLogicProver.step_and_prove_batch === "function"
+        ? fallbackLogicProver.step_and_prove_batch(inputMask >>> 0, numTics, experimental, rate)
+        : fallbackLogicProver.step_and_prove(inputMask >>> 0, false, experimental);
     const totalWallMs = performance.now() - t0;
     return {
       experimental,

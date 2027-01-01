@@ -21,5 +21,5 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as httpd:
-        print(f"Serving with COOP/COEP on http://127.0.0.1:{PORT}/rv32i.html")
+        print(f"Serving with COOP/COEP on http://127.0.0.1:{PORT}/")
         httpd.serve_forever()

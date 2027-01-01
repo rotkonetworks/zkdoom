@@ -16,7 +16,7 @@ cargo +nightly build \
   --release \
   --target wasm32-unknown-unknown \
   -p zkdoom-rv32i-wasm \
-  --features wasm-parallel \
+  --features wasm-parallel,webgpu \
   -Z build-std=panic_abort,std
 
 wasm-bindgen \
