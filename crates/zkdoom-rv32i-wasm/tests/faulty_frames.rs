@@ -166,3 +166,56 @@ fn webgpu_prover_rejects_faulty_frames() {
     assert!(report.contains(r#""honest_ok":true"#), "{report}");
     assert!(report.contains(r#""rejected":6,"total":6"#), "{report}");
 }
+
+#[test]
+fn gui_validity_lab_methods_cover_all_20_checks() {
+    let fast_elf = load_guest("doom_logic_fast_rv32i.elf");
+    let std_elf = load_guest("doom_logic_rv32i.elf");
+    let mut prover_a = LigeritoVmLogicProver::new_inner(&fast_elf).expect("prover A init");
+    let mut prover_b = LigeritoVmLogicProver::new_inner(&fast_elf).expect("prover B init");
+    let verifier = LigeritoVmLogicVerifier::new(&fast_elf).expect("verifier init");
+
+    let (sa, pa) = prover_a
+        .step_and_prove_only_batch_inner(1, 4, false, 1)
+        .expect("batch A");
+    let (_sb, pb) = prover_b
+        .step_and_prove_only_batch_inner(2, 4, false, 1)
+        .expect("batch B");
+
+    let tamper = verifier.run_faulty_frame_audit(&pa).expect("tamper audit");
+    assert!(tamper.contains(r#""honest_ok":true"#), "{tamper}");
+    assert!(tamper.contains(r#""rejected":6,"total":6"#), "{tamper}");
+
+    let bitflip = verifier.run_bitflip_audit(&pa).expect("bitflip audit");
+    assert!(bitflip.contains(r#""honest_ok":true"#), "{bitflip}");
+    assert!(bitflip.contains(r#""rejected":8,"total":8"#), "{bitflip}");
+
+    let replay = verifier.run_replay_audit(&pa, &pb).expect("replay audit");
+    assert!(replay.contains(r#""honest_ok":true"#), "{replay}");
+    assert!(replay.contains(r#""rejected":2,"total":2"#), "{replay}");
+
+    let wrong = verifier
+        .run_wrong_guest_audit(&pa, &std_elf)
+        .expect("wrong guest audit");
+    assert!(wrong.contains(r#""honest_ok":true"#), "{wrong}");
+    assert!(wrong.contains(r#""rejected":1,"total":1"#), "{wrong}");
+
+    let forge = verifier
+        .run_forged_prove_audit(&fast_elf)
+        .expect("forged prove audit");
+    assert!(forge.contains(r#""honest_ok":true"#), "{forge}");
+    assert!(forge.contains(r#""rejected":3,"total":3"#), "{forge}");
+
+    let info = verifier.inspect_payload(&pa).expect("inspect payload");
+    assert!(
+        info.contains(&format!(r#""state_hash":{}"#, sa.state_hash)),
+        "{info}"
+    );
+    let cm1_start = info.find(r#""cm1_root_hex":""#).expect("cm1 key") + 16;
+    let cm1_end = info[cm1_start..].find('"').expect("cm1 end") + cm1_start;
+    assert_eq!(cm1_end - cm1_start, 64, "cm1_root_hex length: {info}");
+    let cm2_start = info.find(r#""cm2_root_hex":""#).expect("cm2 key") + 16;
+    let cm2_end = info[cm2_start..].find('"').expect("cm2 end") + cm2_start;
+    assert_eq!(cm2_end - cm2_start, 64, "cm2_root_hex length: {info}");
+    println!("VALIDITY LAB 20/20 OK | inspect={info}");
+}

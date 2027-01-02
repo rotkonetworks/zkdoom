@@ -85,13 +85,38 @@ export class LigeritoVmLogicProver {
 export class LigeritoVmLogicVerifier {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Decode a serialized [`ProofPayload`] and return live cryptographic metadata
+     * (Merkle commitment roots, policy, PC, state hash, gas, ammo RAM, proof counts).
+     */
+    inspect_payload(payload: Uint8Array): string;
     constructor(logic_elf: Uint8Array);
+    /**
+     * Flip a single bit across 8 independent cryptographic fields of an honest proof
+     * and confirm every mutation fails cryptographic verification (`verify_vm_bitz:`).
+     */
+    run_bitflip_audit(honest_payload: Uint8Array): string;
     /**
      * Run a live adversarial faulty-frame soundness audit on an honest serialized payload.
      * Confirms the honest payload verifies, then tampers 6 independent fields and confirms
      * every forged frame is cryptographically rejected (`verify_vm_bitz:`).
      */
     run_faulty_frame_audit(honest_payload: Uint8Array): string;
+    /**
+     * Instantiate a fresh local prover and confirm it refuses to produce proofs
+     * for 3 unsatisfiable forged statements (state_hash, ammo_ram, gas).
+     */
+    run_forged_prove_audit(logic_elf: Uint8Array): string;
+    /**
+     * Cross-swap proofs between two distinct verified batches and confirm both
+     * substitutions fail cryptographic verification (`verify_vm_bitz:`).
+     */
+    run_replay_audit(payload_a: Uint8Array, payload_b: Uint8Array): string;
+    /**
+     * Confirm an honest proof verifies for `self` yet fails cryptographically
+     * against a verifier instantiated for a different guest ELF binary.
+     */
+    run_wrong_guest_audit(honest_payload: Uint8Array, other_elf: Uint8Array): string;
     verify_payload(payload: Uint8Array): VerifyPayloadResult;
 }
 
@@ -410,8 +435,13 @@ export interface InitOutput {
     readonly ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, number];
     readonly ligeritovmlogicprover_webgpu_adapter_name: (a: number) => [number, number];
     readonly ligeritovmlogicprover_webgpu_error: (a: number) => [number, number];
+    readonly ligeritovmlogicverifier_inspect_payload: (a: number, b: number, c: number) => [number, number, number, number];
     readonly ligeritovmlogicverifier_new: (a: number, b: number) => [number, number, number];
+    readonly ligeritovmlogicverifier_run_bitflip_audit: (a: number, b: number, c: number) => [number, number, number, number];
     readonly ligeritovmlogicverifier_run_faulty_frame_audit: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly ligeritovmlogicverifier_run_forged_prove_audit: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly ligeritovmlogicverifier_run_replay_audit: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly ligeritovmlogicverifier_run_wrong_guest_audit: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly ligeritovmlogicverifier_verify_payload: (a: number, b: number, c: number) => [number, number, number];
     readonly prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];

@@ -11,6 +11,67 @@ let available = false;
 let proverPort = null;
 let proverPortGen = 0;
 let lastVerifiedPayload = null;
+let lastVerifiedHash = null;
+let prevVerifiedPayload = null;
+let prevVerifiedHash = null;
+let logicElfBytes = null;
+let altElfBytes = null;
+
+function auditPayloadCount() {
+  if (lastVerifiedPayload && prevVerifiedPayload) return 2;
+  if (lastVerifiedPayload) return 1;
+  return 0;
+}
+
+function runSuite(suite, msg) {
+  const t0 = performance.now();
+  if (msg.altElfBytes) {
+    altElfBytes = msg.altElfBytes instanceof Uint8Array
+      ? msg.altElfBytes
+      : new Uint8Array(msg.altElfBytes);
+  }
+  const primary = msg.payload
+    ? (msg.payload instanceof Uint8Array ? msg.payload : new Uint8Array(msg.payload))
+    : lastVerifiedPayload;
+  if (suite === "tamper") {
+    if (!primary) throw new Error("no verified proof payload yet");
+    const r = JSON.parse(verifier.run_faulty_frame_audit(primary));
+    return { suite: "tamper", ...r };
+  }
+  if (suite === "bitflip") {
+    if (!primary) throw new Error("no verified proof payload yet");
+    return JSON.parse(verifier.run_bitflip_audit(primary));
+  }
+  if (suite === "replay") {
+    if (!lastVerifiedPayload || !prevVerifiedPayload) {
+      return {
+        suite: "replay",
+        honest_ok: false,
+        rejected: 0,
+        total: 2,
+        skipped: true,
+        reason: "skipped_need_2_proofs",
+        elapsed_ms: performance.now() - t0,
+        cases: [],
+      };
+    }
+    return JSON.parse(verifier.run_replay_audit(prevVerifiedPayload, lastVerifiedPayload));
+  }
+  if (suite === "wrong_guest") {
+    if (!primary) throw new Error("no verified proof payload yet");
+    if (!altElfBytes) throw new Error("alternate guest ELF not provided");
+    return JSON.parse(verifier.run_wrong_guest_audit(primary, altElfBytes));
+  }
+  if (suite === "forged_prove") {
+    if (!logicElfBytes) throw new Error("logic ELF bytes unavailable in verifier worker");
+    return JSON.parse(verifier.run_forged_prove_audit(logicElfBytes));
+  }
+  if (suite === "inspect") {
+    if (!primary) throw new Error("no verified proof payload yet");
+    return JSON.parse(verifier.inspect_payload(primary));
+  }
+  throw new Error(`unknown validity suite: ${suite}`);
+}
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -59,8 +120,13 @@ function handleVerifyMessage(msg, fromProver) {
       stateHash !== 0 &&
       (stateHash >>> 0) !== (msg.expectedStateHash >>> 0);
     if (ok && !hashMismatch && bytes.byteLength > 0) {
-      // Retain reference zero-copy for live faulty-frame soundness audits.
+      // Retain up to 2 distinct verified payloads zero-copy for live soundness audits.
+      if (lastVerifiedPayload && lastVerifiedHash !== stateHash) {
+        prevVerifiedPayload = lastVerifiedPayload;
+        prevVerifiedHash = lastVerifiedHash;
+      }
       lastVerifiedPayload = bytes;
+      lastVerifiedHash = stateHash;
     }
     if (fromProver && proverPort && (gen == null || gen === proverPortGen)) {
       proverPort.postMessage({ type: "verify_ack", reqId });
@@ -75,6 +141,7 @@ function handleVerifyMessage(msg, fromProver) {
       state_hash: stateHash,
       total_wall_ms: totalWallMs,
       hasAuditPayload: Boolean(lastVerifiedPayload),
+      auditPayloadCount: auditPayloadCount(),
     });
   } catch (err) {
     if (fromProver && proverPort && (gen == null || gen === proverPortGen)) {
@@ -111,6 +178,10 @@ self.onmessage = async (e) => {
   try {
     if (msg.type === "init") {
       lastVerifiedPayload = null;
+      lastVerifiedHash = null;
+      prevVerifiedPayload = null;
+      prevVerifiedHash = null;
+      altElfBytes = null;
       const mod = await import(msg.wasmJsUrl);
       if (msg.wasmModule) {
         await mod.default({ module_or_path: msg.wasmModule });
@@ -150,6 +221,7 @@ self.onmessage = async (e) => {
       const elfView = msg.logicElfBytes instanceof Uint8Array
         ? msg.logicElfBytes
         : new Uint8Array(msg.logicElfBytes);
+      logicElfBytes = elfView.slice();
       verifier = new mod.LigeritoVmLogicVerifier(elfView);
       initialized = true;
       available = true;
@@ -189,6 +261,56 @@ self.onmessage = async (e) => {
       self.postMessage({
         type: "faulty_audit_result",
         reqId: msg.reqId,
+        report,
+      });
+      return;
+    }
+
+    if (msg.type === "validity_suite") {
+      if (!initialized || !available || !verifier) {
+        throw new Error("verifier worker unavailable");
+      }
+      const suite = String(msg.suite || "full");
+      if (suite === "full") {
+        const t0 = performance.now();
+        const tamper = runSuite("tamper", msg);
+        const bitflip = runSuite("bitflip", msg);
+        const replay = runSuite("replay", msg);
+        const wrong_guest = runSuite("wrong_guest", msg);
+        const forged_prove = runSuite("forged_prove", msg);
+        const inspect = runSuite("inspect", msg);
+        const suites = { tamper, bitflip, replay, wrong_guest, forged_prove };
+        let total = 0;
+        let rejected = 0;
+        let all_ok = true;
+        for (const s of Object.values(suites)) {
+          total += Number(s.total || 0);
+          rejected += Number(s.rejected || 0);
+          if (s.skipped || !s.honest_ok || s.rejected !== s.total) {
+            all_ok = false;
+          }
+        }
+        self.postMessage({
+          type: "validity_suite_result",
+          reqId: msg.reqId,
+          suite: "full",
+          report: {
+            suite: "full",
+            total,
+            rejected,
+            all_ok,
+            elapsed_ms: performance.now() - t0,
+            suites,
+            inspect,
+          },
+        });
+        return;
+      }
+      const report = runSuite(suite, msg);
+      self.postMessage({
+        type: "validity_suite_result",
+        reqId: msg.reqId,
+        suite,
         report,
       });
       return;

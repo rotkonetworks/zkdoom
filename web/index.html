@@ -308,6 +308,130 @@
     display: block;
     color: var(--fg);
   }
+  #validity-panel {
+    margin-top: 10px;
+  }
+  .vlab-controls {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  #btn-vlab-full {
+    flex: 1 1 auto;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  #btn-vlab-inspect {
+    flex: 0 0 auto;
+    padding: 6px 9px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+  .vlab-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .vlab-pill {
+    padding: 3px 7px;
+    font-size: 9.5px;
+    font-family: var(--mono);
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--bg2);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .vlab-pill:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: var(--fg);
+  }
+  .vlab-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .vlab-row {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg2);
+    padding: 5px 7px;
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .vlab-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .vlab-row-name {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .vlab-row-meta {
+    color: var(--muted);
+    font-size: 9.5px;
+  }
+  .vlab-row.ok {
+    border-color: rgba(63, 214, 138, 0.4);
+  }
+  .vlab-row.ok .vlab-row-meta {
+    color: var(--green);
+  }
+  .vlab-row.fail {
+    border-color: rgba(255, 92, 92, 0.55);
+  }
+  .vlab-row.fail .vlab-row-meta {
+    color: #ff7a7a;
+  }
+  .vlab-row.busy .vlab-row-meta {
+    color: var(--warn);
+  }
+  .vlab-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 4px;
+  }
+  .vlab-chip {
+    display: inline-block;
+    padding: 1px 4px;
+    border-radius: 2px;
+    border: 1px solid var(--border);
+    font-size: 9px;
+    line-height: 1.3;
+    color: var(--muted);
+  }
+  .vlab-chip.ok {
+    color: var(--green);
+    border-color: rgba(63, 214, 138, 0.35);
+  }
+  .vlab-chip.fail {
+    color: #ff7a7a;
+    border-color: rgba(255, 92, 92, 0.5);
+  }
+  #vlab-inspect {
+    display: none;
+    margin-top: 8px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg2);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1.45;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  #vlab-inspect.open {
+    display: block;
+  }
+  #vlab-inspect b {
+    color: var(--fg);
+  }
   .batch-inline {
     display: inline-flex;
     align-items: center;
@@ -1341,6 +1465,30 @@
           </div>
         </details>
       </section>
+
+      <section id="validity-panel" class="card">
+        <details class="adv-drawer gas-drawer" open style="margin-top:0; border-top:0; padding-top:0;">
+          <summary>
+            <span class="gas-sum-left"><span class="eyebrow">Prover validity lab</span></span>
+            <span class="gas-sum-right"><span id="vlab-badge" class="badge">ready</span><span class="gas-chev"></span></span>
+          </summary>
+          <div class="adv-body">
+            <div class="vlab-controls">
+              <button id="btn-vlab-full" type="button" class="active-green" title="Run all 5 cryptographic soundness suites (20 checks) plus proof inspection">Run Full Audit (20)</button>
+              <button id="btn-vlab-inspect" type="button" title="Decode and inspect the latest verified proof commitments and public inputs">Inspect Proof</button>
+            </div>
+            <div class="vlab-pills" aria-label="Individual soundness suites">
+              <button class="vlab-pill" type="button" data-vlab-suite="tamper" title="Tamper 6 public/statement/proof fields">Tamper (6)</button>
+              <button class="vlab-pill" type="button" data-vlab-suite="bitflip" title="Flip 1 bit across 8 proof commitments & sumcheck rounds">Bit-Flip (8)</button>
+              <button class="vlab-pill" type="button" data-vlab-suite="replay" title="Cross-swap proofs between 2 distinct verified batches">Replay (2)</button>
+              <button class="vlab-pill" type="button" data-vlab-suite="wrong_guest" title="Verify proof against a different guest ELF binary">Wrong ELF (1)</button>
+              <button class="vlab-pill" type="button" data-vlab-suite="forged_prove" title="Attempt to prove 3 unsatisfiable forged statements">Forge Prove (3)</button>
+            </div>
+            <div id="vlab-rows" class="vlab-rows" aria-live="polite"></div>
+            <div id="vlab-inspect" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
     </aside>
   </div>
 
@@ -1424,6 +1572,12 @@ const cmpGpuAdapter = document.getElementById("cmp-gpu-adapter");
 const btnProverToggle = document.getElementById("btn-prover-toggle");
 const btnFaultyTest = document.getElementById("btn-faulty-test");
 const faultyAuditBox = document.getElementById("faulty-audit-box");
+const vlabBadge = document.getElementById("vlab-badge");
+const btnVlabFull = document.getElementById("btn-vlab-full");
+const btnVlabInspect = document.getElementById("btn-vlab-inspect");
+const vlabRows = document.getElementById("vlab-rows");
+const vlabInspect = document.getElementById("vlab-inspect");
+const vlabSuiteBtns = Array.from(document.querySelectorAll("[data-vlab-suite]"));
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -1516,7 +1670,12 @@ const directVerifyMeta = new Map();
 const earlyVerifiedResults = new Map();
 let lastVerifiedPayload = null;
 let hasVerifiedAuditPayload = false;
+let verifiedAuditPayloadCount = 0;
 let faultyAuditRunning = false;
+let vlabRunning = false;
+let vlabAltElfBytes = null;
+let vlabAltElfPath = null;
+const vlabSuiteState = {};
 let pipelineActiveOnMain = false;
 let channelLinkedPair = null;
 
@@ -2201,6 +2360,7 @@ function rejectPendingVerifies(reason) {
   directVerifyMeta.clear();
   earlyVerifiedResults.clear();
   hasVerifiedAuditPayload = false;
+  verifiedAuditPayloadCount = 0;
   lastVerifiedPayload = null;
   channelLinkedPair = null;
   pendingVerifies = 0;
@@ -2343,6 +2503,9 @@ function spawnVerifierWorker(elfBytes) {
       }
       if (msg.type === "verified") {
         if (msg.hasAuditPayload) hasVerifiedAuditPayload = true;
+        if (Number.isFinite(msg.auditPayloadCount)) {
+          verifiedAuditPayloadCount = Math.max(verifiedAuditPayloadCount, msg.auditPayloadCount);
+        }
         const p = pendingVerifyReqs.get(msg.reqId);
         if (p) {
           pendingVerifyReqs.delete(msg.reqId);
@@ -2361,6 +2524,14 @@ function spawnVerifierWorker(elfBytes) {
         return;
       }
       if (msg.type === "faulty_audit_result") {
+        const p = pendingVerifyReqs.get(msg.reqId);
+        if (p) {
+          pendingVerifyReqs.delete(msg.reqId);
+          p.resolve(msg.report);
+        }
+        return;
+      }
+      if (msg.type === "validity_suite_result") {
         const p = pendingVerifyReqs.get(msg.reqId);
         if (p) {
           pendingVerifyReqs.delete(msg.reqId);
@@ -2478,6 +2649,9 @@ function handleAsyncVerifyResult(meta, v) {
 
   if (ok) {
     if (v.hasAuditPayload !== false) hasVerifiedAuditPayload = true;
+    if (Number.isFinite(v.auditPayloadCount)) {
+      verifiedAuditPayloadCount = Math.max(verifiedAuditPayloadCount, v.auditPayloadCount);
+    }
     verifiedProofs++;
     proofsOk++;
     ticsOk += tics;
@@ -3512,6 +3686,246 @@ async function runFaultyFrameAuditUi() {
 }
 
 window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
+
+const VLAB_SUITE_META = [
+  ["tamper", "Tamper", 6],
+  ["bitflip", "Bit-Flip", 8],
+  ["replay", "Replay", 2],
+  ["wrong_guest", "Wrong ELF", 1],
+  ["forged_prove", "Forge Prove", 3],
+];
+
+function setVlabButtonsDisabled(disabled) {
+  if (btnVlabFull) btnVlabFull.disabled = disabled;
+  if (btnVlabInspect) btnVlabInspect.disabled = disabled;
+  for (const b of vlabSuiteBtns) b.disabled = disabled;
+}
+
+function renderVlabRows() {
+  if (!vlabRows) return;
+  vlabRows.textContent = "";
+  for (const [key, label, expected] of VLAB_SUITE_META) {
+    const st = vlabSuiteState[key];
+    const row = document.createElement("div");
+    row.className = "vlab-row";
+    const head = document.createElement("div");
+    head.className = "vlab-row-head";
+    const name = document.createElement("span");
+    name.className = "vlab-row-name";
+    name.textContent = label;
+    const meta = document.createElement("span");
+    meta.className = "vlab-row-meta";
+    if (!st) {
+      meta.textContent = `0/${expected} idle`;
+    } else if (st.running) {
+      row.classList.add("busy");
+      meta.textContent = "running…";
+    } else if (st.skipped) {
+      row.classList.add("fail");
+      meta.textContent = `skip (${st.reason || "need 2 proofs"})`;
+    } else {
+      const ok = Boolean(st.honest_ok && st.rejected === st.total && st.total > 0);
+      row.classList.add(ok ? "ok" : "fail");
+      const ms = Number.isFinite(st.elapsed_ms) ? `${Math.round(st.elapsed_ms)}ms` : "";
+      meta.textContent = `${st.rejected}/${st.total} ${ok ? "rejected" : "FAIL"} ${ms}`.trim();
+    }
+    head.appendChild(name);
+    head.appendChild(meta);
+    row.appendChild(head);
+    if (st && Array.isArray(st.cases) && st.cases.length > 0) {
+      const chips = document.createElement("div");
+      chips.className = "vlab-chips";
+      for (const c of st.cases) {
+        const chip = document.createElement("span");
+        chip.className = `vlab-chip ${c.rejected ? "ok" : "fail"}`;
+        chip.textContent = `${c.rejected ? "✓" : "✗"}${String(c.attack || "")
+          .replace("forged_", "")
+          .replace("corrupted_", "")
+          .replace("replay_", "")
+          .replace("_round", "")}`;
+        chip.title = String(c.error || "");
+        chips.appendChild(chip);
+      }
+      row.appendChild(chips);
+    }
+    vlabRows.appendChild(row);
+  }
+}
+
+function renderVlabInspect(info) {
+  if (!vlabInspect || !info) return;
+  const ammo = info.ammo_ram == null ? "—" : String(info.ammo_ram);
+  const cm1 = info.cm1_root_hex ? `${info.cm1_root_hex.slice(0, 16)}…${info.cm1_root_hex.slice(-8)}` : "—";
+  const cm2 = info.cm2_root_hex ? `${info.cm2_root_hex.slice(0, 16)}…${info.cm2_root_hex.slice(-8)}` : "—";
+  const hashHex = `0x${((info.state_hash || 0) >>> 0).toString(16).padStart(8, "0")}`;
+  const pcHex = `0x${((info.final_pc || 0) >>> 0).toString(16)}`;
+  vlabInspect.textContent = "";
+  const lines = [
+    ["policy", `${info.policy} · ${Number(info.payload_bytes || 0).toLocaleString()} B · ${info.cycles} cyc`],
+    ["state_hash", `${hashHex} · final_pc=${pcHex} · gas=${info.gas_used} · oog=${info.out_of_gas}`],
+    ["inputs/ram", `keymask=0x${((info.input_keymask || 0) >>> 0).toString(16)} · ammo_ram=${ammo}`],
+    ["cm1_root", cm1, info.cm1_root_hex || ""],
+    ["cm2_root", cm2, info.cm2_root_hex || ""],
+    ["structure", `sub_proofs=${info.sub_proofs_count} · if_col_claims=${info.if_col_claims_count}`],
+  ];
+  for (const [k, v, fullTitle] of lines) {
+    const div = document.createElement("div");
+    const b = document.createElement("b");
+    b.textContent = `${k}: `;
+    const span = document.createElement("span");
+    span.textContent = v;
+    if (fullTitle) span.title = fullTitle;
+    div.appendChild(b);
+    div.appendChild(span);
+    vlabInspect.appendChild(div);
+  }
+  vlabInspect.classList.add("open");
+}
+
+async function ensureAltGuestElf() {
+  const wantPath = isFastGuestActive()
+    ? "./roms/doom_logic_rv32i.elf"
+    : "./roms/doom_logic_fast_rv32i.elf";
+  if (vlabAltElfBytes && vlabAltElfPath === wantPath) return vlabAltElfBytes;
+  if (wantPath === "./roms/doom_logic_rv32i.elf" && stdLogicElfBytes) {
+    vlabAltElfBytes = stdLogicElfBytes;
+    vlabAltElfPath = wantPath;
+    return vlabAltElfBytes;
+  }
+  if (wantPath === "./roms/doom_logic_fast_rv32i.elf" && fastLogicElfBytes) {
+    vlabAltElfBytes = fastLogicElfBytes;
+    vlabAltElfPath = wantPath;
+    return vlabAltElfBytes;
+  }
+  const fetched = await tryFetchBytes(wantPath);
+  if (!fetched) throw new Error(`failed to fetch alternate guest ${wantPath}`);
+  vlabAltElfBytes = fetched;
+  vlabAltElfPath = wantPath;
+  return vlabAltElfBytes;
+}
+
+async function runValidityLabUi(suite = "full") {
+  if (vlabRunning) return null;
+  vlabRunning = true;
+  setVlabButtonsDisabled(true);
+  if (vlabBadge) {
+    vlabBadge.className = "badge";
+    vlabBadge.textContent = "running…";
+  }
+  const markKeys = suite === "full" ? VLAB_SUITE_META.map((m) => m[0]) : (suite === "inspect" ? [] : [suite]);
+  for (const k of markKeys) vlabSuiteState[k] = { running: true };
+  renderVlabRows();
+
+  try {
+    const needTwo = suite === "replay" || suite === "full";
+    const needOne = suite !== "forged_prove";
+    if (needOne) {
+      const deadline1 = Date.now() + 25000;
+      while (!hasVerifiedAuditPayload && !lastVerifiedPayload && Date.now() < deadline1) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      if (!hasVerifiedAuditPayload && !lastVerifiedPayload) {
+        throw new Error("no verified proof payload available yet (let 1 proof finish)");
+      }
+    }
+    if (needTwo && verifiedAuditPayloadCount < 2) {
+      const deadline2 = Date.now() + 15000;
+      while (verifiedAuditPayloadCount < 2 && Date.now() < deadline2) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    if (!verifierWorker || !verifierAvailable) {
+      throw new Error("verifier worker unavailable");
+    }
+
+    const msgPayload = { type: "validity_suite", suite };
+    const transfers = [];
+    if (suite === "wrong_guest" || suite === "full") {
+      const alt = await ensureAltGuestElf();
+      const copy = alt.slice();
+      msgPayload.altElfBytes = copy;
+      transfers.push(copy.buffer);
+    }
+    if (!hasVerifiedAuditPayload && lastVerifiedPayload && needOne) {
+      const copy = lastVerifiedPayload.slice();
+      msgPayload.payload = copy;
+      transfers.push(copy.buffer);
+    }
+
+    const reqId = `v:${nextVerifyReqId++}`;
+    const gen = verifierPoolGen;
+    msgPayload.reqId = reqId;
+    const report = await new Promise((resolve, reject) => {
+      pendingVerifyReqs.set(reqId, { resolve, reject });
+      if (!verifierWorker || !verifierAvailable || gen !== verifierPoolGen) {
+        pendingVerifyReqs.delete(reqId);
+        reject(new Error("verifier worker unavailable"));
+        return;
+      }
+      verifierWorker.postMessage(msgPayload, transfers);
+    });
+
+    if (suite === "full") {
+      for (const [k, s] of Object.entries(report.suites || {})) {
+        vlabSuiteState[k] = s;
+      }
+      renderVlabRows();
+      if (report.inspect) renderVlabInspect(report.inspect);
+      if (vlabBadge) {
+        const ok = Boolean(report.all_ok && report.rejected === report.total && report.total > 0);
+        vlabBadge.className = `badge ${ok ? "ok" : "err"}`;
+        vlabBadge.textContent = ok
+          ? `${report.rejected}/${report.total} sound`
+          : `${report.rejected}/${report.total} fail`;
+      }
+    } else if (suite === "inspect") {
+      renderVlabInspect(report);
+      if (vlabBadge) {
+        vlabBadge.className = "badge ok";
+        vlabBadge.textContent = "inspected";
+      }
+    } else {
+      vlabSuiteState[suite] = report;
+      renderVlabRows();
+      if (vlabBadge) {
+        const ok = Boolean(!report.skipped && report.honest_ok && report.rejected === report.total);
+        vlabBadge.className = `badge ${ok ? "ok" : "err"}`;
+        vlabBadge.textContent = ok
+          ? `${suite} ${report.rejected}/${report.total}`
+          : `${suite} fail`;
+      }
+    }
+    return report;
+  } catch (err) {
+    for (const k of markKeys) {
+      if (vlabSuiteState[k]?.running) {
+        vlabSuiteState[k] = { honest_ok: false, rejected: 0, total: 0, skipped: true, reason: String(err.message || err) };
+      }
+    }
+    renderVlabRows();
+    if (vlabBadge) {
+      vlabBadge.className = "badge err";
+      vlabBadge.textContent = "error";
+    }
+    return { error: String(err.message || err) };
+  } finally {
+    vlabRunning = false;
+    setVlabButtonsDisabled(false);
+  }
+}
+
+window.__runValidityLab = runValidityLabUi;
+renderVlabRows();
+
+  if (btnVlabFull) {
+    btnVlabFull.onclick = () => { runValidityLabUi("full"); };
+  }
+  if (btnVlabInspect) {
+    btnVlabInspect.onclick = () => { runValidityLabUi("inspect"); };
+  }
+  for (const b of vlabSuiteBtns) {
+    b.onclick = () => { runValidityLabUi(b.dataset.vlabSuite); };
+  }
 
   if (btnProverToggle) {
     btnProverToggle.onclick = () => setContinuousMode(continuousMode === null ? "128" : null);

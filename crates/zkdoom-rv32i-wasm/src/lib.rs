@@ -407,6 +407,33 @@ const FAULTY_ATTACKS: [&str; 6] = [
     "corrupted_proof_byte",
 ];
 
+const BITFLIP_LABELS: [&str; 8] = [
+    "if_col_claims",
+    "cm2_merkle_root",
+    "cm1_merkle_root",
+    "sumcheck_0_round",
+    "sumcheck_1_round",
+    "bitwise_zc_round",
+    "gp_proof_round",
+    "final_pc",
+];
+
+const FORGED_PROVE_ATTACKS: [&str; 3] = [
+    "forged_state_hash",
+    "forged_ammo_ram",
+    "forged_gas",
+];
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
 fn json_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -659,6 +686,185 @@ impl LigeritoVmLogicVerifier {
             r#"{{"honest_ok":{honest_ok},"rejected":{rejected},"total":{},"elapsed_ms":{elapsed_ms:.2},"cases":[{}]}}"#,
             FAULTY_ATTACKS.len(),
             cases_json.join(",")
+        ))
+    }
+
+    /// Flip a single bit across 8 independent cryptographic fields of an honest proof
+    /// and confirm every mutation fails cryptographic verification (`verify_vm_bitz:`).
+    pub fn run_bitflip_audit(&self, honest_payload: &[u8]) -> Result<String, String> {
+        let t0 = now_ms();
+        let honest_ok = self.verify_payload(honest_payload).map(|r| r.ok)?;
+        let mut rejected = 0usize;
+        let mut cases_json = Vec::with_capacity(BITFLIP_LABELS.len());
+        for (slot, label) in BITFLIP_LABELS.iter().enumerate() {
+            let bad = flip_proof_field_bit(honest_payload, slot)?;
+            let (is_rejected, err_msg) = match self.verify_payload(&bad) {
+                Ok(_) => (false, "UNEXPECTEDLY ACCEPTED".to_string()),
+                Err(e) => {
+                    let crypto_reject = e.starts_with("verify_vm_bitz:");
+                    if crypto_reject {
+                        rejected += 1;
+                    }
+                    (crypto_reject, e)
+                }
+            };
+            cases_json.push(format!(
+                r#"{{"attack":"{label}","rejected":{is_rejected},"error":"{}"}}"#,
+                json_escape(&err_msg)
+            ));
+        }
+        let elapsed_ms = now_ms() - t0;
+        Ok(format!(
+            r#"{{"suite":"bitflip","honest_ok":{honest_ok},"rejected":{rejected},"total":{},"elapsed_ms":{elapsed_ms:.2},"cases":[{}]}}"#,
+            BITFLIP_LABELS.len(),
+            cases_json.join(",")
+        ))
+    }
+
+    /// Cross-swap proofs between two distinct verified batches and confirm both
+    /// substitutions fail cryptographic verification (`verify_vm_bitz:`).
+    pub fn run_replay_audit(&self, payload_a: &[u8], payload_b: &[u8]) -> Result<String, String> {
+        let t0 = now_ms();
+        let va = self.verify_payload(payload_a)?;
+        let vb = self.verify_payload(payload_b)?;
+        if va.state_hash == vb.state_hash {
+            return Err(
+                "run_replay_audit requires 2 distinct frame payloads (state hashes match)".into(),
+            );
+        }
+        let honest_ok = va.ok && vb.ok;
+        let swaps = [
+            ("replay_a_on_b", swap_payload_proof(payload_b, payload_a)?),
+            ("replay_b_on_a", swap_payload_proof(payload_a, payload_b)?),
+        ];
+        let mut rejected = 0usize;
+        let mut cases_json = Vec::with_capacity(swaps.len());
+        for (label, bad) in swaps {
+            let (is_rejected, err_msg) = match self.verify_payload(&bad) {
+                Ok(_) => (false, "UNEXPECTEDLY ACCEPTED".to_string()),
+                Err(e) => {
+                    let crypto_reject = e.starts_with("verify_vm_bitz:");
+                    if crypto_reject {
+                        rejected += 1;
+                    }
+                    (crypto_reject, e)
+                }
+            };
+            cases_json.push(format!(
+                r#"{{"attack":"{label}","rejected":{is_rejected},"error":"{}"}}"#,
+                json_escape(&err_msg)
+            ));
+        }
+        let elapsed_ms = now_ms() - t0;
+        Ok(format!(
+            r#"{{"suite":"replay","honest_ok":{honest_ok},"rejected":{rejected},"total":2,"hash_a":{},"hash_b":{},"elapsed_ms":{elapsed_ms:.2},"cases":[{}]}}"#,
+            va.state_hash,
+            vb.state_hash,
+            cases_json.join(",")
+        ))
+    }
+
+    /// Confirm an honest proof verifies for `self` yet fails cryptographically
+    /// against a verifier instantiated for a different guest ELF binary.
+    pub fn run_wrong_guest_audit(
+        &self,
+        honest_payload: &[u8],
+        other_elf: &[u8],
+    ) -> Result<String, String> {
+        let t0 = now_ms();
+        let honest_ok = self.verify_payload(honest_payload).map(|r| r.ok)?;
+        let other_verifier = LigeritoVmLogicVerifier::new(other_elf)?;
+        let (is_rejected, err_msg) = match other_verifier.verify_payload(honest_payload) {
+            Ok(_) => (false, "UNEXPECTEDLY ACCEPTED BY WRONG GUEST".to_string()),
+            Err(e) => (e.starts_with("verify_vm_bitz:"), e),
+        };
+        let rejected = usize::from(is_rejected);
+        let elapsed_ms = now_ms() - t0;
+        Ok(format!(
+            r#"{{"suite":"wrong_guest","honest_ok":{honest_ok},"rejected":{rejected},"total":1,"elapsed_ms":{elapsed_ms:.2},"cases":[{{"attack":"wrong_guest_elf","rejected":{is_rejected},"error":"{}"}}]}}"#,
+            json_escape(&err_msg)
+        ))
+    }
+
+    /// Instantiate a fresh local prover and confirm it refuses to produce proofs
+    /// for 3 unsatisfiable forged statements (state_hash, ammo_ram, gas).
+    pub fn run_forged_prove_audit(&self, logic_elf: &[u8]) -> Result<String, String> {
+        let t0 = now_ms();
+        let prover = LigeritoVmLogicProver::new_inner(logic_elf)?;
+        let mut rejected = 0usize;
+        let mut cases_json = Vec::with_capacity(FORGED_PROVE_ATTACKS.len());
+        for attack in FORGED_PROVE_ATTACKS {
+            let (is_rejected, err_msg) = match prover.try_prove_forged_frame(1, 2, attack) {
+                Ok(()) => (false, "PROVER UNEXPECTEDLY PROVED FORGED FRAME".to_string()),
+                Err(e) => {
+                    rejected += 1;
+                    (true, e)
+                }
+            };
+            cases_json.push(format!(
+                r#"{{"attack":"{attack}","rejected":{is_rejected},"error":"{}"}}"#,
+                json_escape(&err_msg)
+            ));
+        }
+        let elapsed_ms = now_ms() - t0;
+        Ok(format!(
+            r#"{{"suite":"forged_prove","honest_ok":true,"rejected":{rejected},"total":{},"elapsed_ms":{elapsed_ms:.2},"cases":[{}]}}"#,
+            FORGED_PROVE_ATTACKS.len(),
+            cases_json.join(",")
+        ))
+    }
+
+    /// Decode a serialized [`ProofPayload`] and return live cryptographic metadata
+    /// (Merkle commitment roots, policy, PC, state hash, gas, ammo RAM, proof counts).
+    pub fn inspect_payload(&self, payload: &[u8]) -> Result<String, String> {
+        const AMMO_ADDR: u32 = 0x0010_0204 + 20;
+        let decoded: ProofPayload = postcard::from_bytes(payload)
+            .map_err(|e| format!("decode proof payload: {e}"))?;
+        let policy = match decoded.policy_tag {
+            0 => "rel128",
+            1 => "rel100",
+            2 => "exp",
+            _ => "unknown",
+        };
+        let ammo_json = decoded
+            .stmt
+            .expected_public_final_ram
+            .iter()
+            .find(|(a, _)| *a == AMMO_ADDR)
+            .map(|(_, v)| v.to_string())
+            .unwrap_or_else(|| "null".to_string());
+        let cm1_root_hex = decoded
+            .proof
+            .cm1_proof
+            .pcs
+            .proof
+            .initial_ligero_cm
+            .root
+            .root
+            .as_ref()
+            .map(|r| bytes_to_hex(r))
+            .unwrap_or_default();
+        let cm2_root_hex = decoded
+            .proof
+            .cm2_proof
+            .proof
+            .initial_ligero_cm
+            .root
+            .root
+            .as_ref()
+            .map(|r| bytes_to_hex(r))
+            .unwrap_or_default();
+        Ok(format!(
+            r#"{{"payload_bytes":{},"policy":"{policy}","cycles":{},"state_hash":{},"final_pc":{},"gas_used":{},"out_of_gas":{},"input_keymask":{},"ammo_ram":{ammo_json},"cm1_root_hex":"{cm1_root_hex}","cm2_root_hex":"{cm2_root_hex}","sub_proofs_count":{},"if_col_claims_count":{}}}"#,
+            payload.len(),
+            decoded.stmt.num_cycles,
+            decoded.stmt.expected_final_regs[10],
+            decoded.proof.final_pc,
+            decoded.stmt.expected_gas_used,
+            decoded.stmt.expected_out_of_gas,
+            decoded.stmt.initial_regs[10],
+            decoded.proof.sub_proofs.len(),
+            decoded.proof.if_col_claims.len(),
         ))
     }
 }
