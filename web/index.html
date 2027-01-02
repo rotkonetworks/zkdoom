@@ -268,96 +268,197 @@
     gap: 8px;
     margin-bottom: 10px;
   }
+  .prover-persist-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .prover-persist-row .seg-group {
+    flex: 0 0 auto;
+  }
   #btn-prover-toggle {
     flex: 1 1 auto;
     padding: 7px 10px;
     font-weight: 600;
     font-size: 11.5px;
     text-align: center;
-  }
-  #btn-faulty-test {
-    flex: 0 0 auto;
-    padding: 7px 9px;
-    font-size: 10.5px;
     white-space: nowrap;
   }
-  #faulty-audit-box {
-    display: none;
-    margin: -4px 0 10px 0;
-    padding: 5px 8px;
-    border-radius: 4px;
+  .validity-pill {
+    cursor: pointer;
+    font: inherit;
     font-family: var(--mono);
     font-size: 10px;
-    line-height: 1.35;
-    border: 1px solid var(--border);
-    background: var(--bg2);
-    color: var(--muted);
-    word-break: break-word;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition: border-color 120ms ease, background 120ms ease;
   }
-  #faulty-audit-box.ok {
-    display: block;
-    border-color: rgba(63, 214, 138, 0.45);
-    color: var(--green);
-  }
-  #faulty-audit-box.fail {
-    display: block;
-    border-color: rgba(255, 92, 92, 0.55);
-    color: #ff7a7a;
-  }
-  #faulty-audit-box.busy {
-    display: block;
+  .validity-pill:hover {
+    border-color: var(--fg-dim);
     color: var(--fg);
   }
-  #validity-panel {
-    margin-top: 10px;
+  .validity-pill.ok {
+    color: var(--pos);
+    border-color: color-mix(in srgb, var(--pos) 42%, transparent);
+    background: var(--pos-soft);
+  }
+  .validity-pill.ok .live-dot { background: var(--pos); }
+  .validity-pill.err {
+    color: var(--err);
+    border-color: color-mix(in srgb, var(--err) 45%, transparent);
+    background: var(--err-soft);
+  }
+  .validity-pill.err .live-dot { background: var(--err); }
+  .validity-pill.busy .live-dot { background: var(--warn); }
+
+  /* 3-tab Inspector Bar */
+  .side-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px;
+    margin: 0 0 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+  }
+  .side-tab {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 6px;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: var(--fg-dim);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .side-tab:hover {
+    color: var(--fg);
+    background: var(--bg-3);
+  }
+  .side-tab.active {
+    background: var(--bg-3);
+    color: var(--fg);
+    box-shadow: 0 0 0 1px var(--line-2) inset;
+  }
+  .tab-pill {
+    font-size: 9px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 2px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-card);
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .tab-pill.ok {
+    color: var(--pos);
+    border-color: color-mix(in srgb, var(--pos) 42%, transparent);
+    background: var(--pos-soft);
+  }
+  .tab-pill.err,
+  .tab-pill.oog {
+    color: var(--err);
+    border-color: color-mix(in srgb, var(--err) 45%, transparent);
+    background: var(--err-soft);
+  }
+  .tab-pill.busy {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+    background: var(--warn-soft);
+  }
+  .side-pane { display: none; }
+  .side-pane.active { display: block; }
+  .cmp-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0 6px;
+  }
+  .cmp-head-row #btn-compare {
+    padding: 4px 8px;
+    font-size: 10px;
+    font-family: var(--mono);
+  }
+
+  /* Validity Lab */
+  .vlab-intro {
+    margin: 0 0 10px;
+    font-size: 11px;
+    line-height: 1.42;
+    color: var(--fg-dim);
   }
   .vlab-controls {
     display: flex;
     gap: 6px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
   #btn-vlab-full {
     flex: 1 1 auto;
     padding: 6px 10px;
     font-size: 11px;
     font-weight: 600;
-  }
-  #btn-vlab-inspect {
-    flex: 0 0 auto;
-    padding: 6px 9px;
-    font-size: 10.5px;
     white-space: nowrap;
   }
-  .vlab-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 8px;
-  }
-  .vlab-pill {
-    padding: 3px 7px;
-    font-size: 9.5px;
+  #btn-vlab-inspect,
+  #btn-faulty-test {
+    flex: 0 0 auto;
+    padding: 6px 8px;
+    font-size: 10px;
     font-family: var(--mono);
-    border-radius: 3px;
-    border: 1px solid var(--border);
-    background: var(--bg2);
-    color: var(--muted);
-    cursor: pointer;
+    white-space: nowrap;
   }
-  .vlab-pill:hover:not(:disabled) {
+  #faulty-audit-box {
+    display: none;
+    margin: 0 0 8px 0;
+    padding: 6px 8px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1.38;
+    border: 1px solid var(--line-2);
+    background: var(--bg-2);
+    color: var(--fg-dim);
+    word-break: break-word;
+  }
+  #faulty-audit-box.ok {
+    display: block;
+    border-color: color-mix(in srgb, var(--pos) 45%, transparent);
+    background: var(--pos-soft);
+    color: var(--pos);
+  }
+  #faulty-audit-box.fail {
+    display: block;
+    border-color: color-mix(in srgb, var(--err) 50%, transparent);
+    background: var(--err-soft);
+    color: var(--err);
+  }
+  #faulty-audit-box.busy {
+    display: block;
     color: var(--fg);
-    border-color: var(--fg);
   }
   .vlab-rows {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
   }
   .vlab-row {
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg2);
-    padding: 5px 7px;
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    background: var(--bg-2);
+    padding: 7px 8px;
     font-family: var(--mono);
     font-size: 10px;
   }
@@ -367,25 +468,57 @@
     justify-content: space-between;
     gap: 6px;
   }
+  .vlab-row-left {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
   .vlab-row-name {
     color: var(--fg);
     font-weight: 600;
+    font-size: 10.5px;
   }
   .vlab-row-meta {
-    color: var(--muted);
+    color: var(--fg-mute);
     font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .vlab-row-desc {
+    margin-top: 2px;
+    font-family: var(--sans);
+    font-size: 10.5px;
+    line-height: 1.32;
+    color: var(--fg-dim);
+  }
+  .vlab-run-btn {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    font-size: 9.5px;
+    font-family: var(--mono);
+    border-radius: 2px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-card);
+    color: var(--fg-dim);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .vlab-run-btn:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: var(--fg-dim);
+    background: var(--bg-3);
   }
   .vlab-row.ok {
-    border-color: rgba(63, 214, 138, 0.4);
+    border-color: color-mix(in srgb, var(--pos) 42%, transparent);
   }
   .vlab-row.ok .vlab-row-meta {
-    color: var(--green);
+    color: var(--pos);
   }
   .vlab-row.fail {
-    border-color: rgba(255, 92, 92, 0.55);
+    border-color: color-mix(in srgb, var(--err) 50%, transparent);
   }
   .vlab-row.fail .vlab-row-meta {
-    color: #ff7a7a;
+    color: var(--err);
   }
   .vlab-row.busy .vlab-row-meta {
     color: var(--warn);
@@ -394,44 +527,49 @@
     display: flex;
     flex-wrap: wrap;
     gap: 3px;
-    margin-top: 4px;
+    margin-top: 5px;
   }
   .vlab-chip {
     display: inline-block;
-    padding: 1px 4px;
+    padding: 1px 5px;
     border-radius: 2px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-2);
+    background: var(--bg-card);
     font-size: 9px;
-    line-height: 1.3;
-    color: var(--muted);
+    line-height: 1.35;
+    color: var(--fg-dim);
   }
   .vlab-chip.ok {
-    color: var(--green);
-    border-color: rgba(63, 214, 138, 0.35);
+    color: var(--pos);
+    border-color: color-mix(in srgb, var(--pos) 38%, transparent);
+    background: var(--pos-soft);
   }
   .vlab-chip.fail {
-    color: #ff7a7a;
-    border-color: rgba(255, 92, 92, 0.5);
+    color: var(--err);
+    border-color: color-mix(in srgb, var(--err) 45%, transparent);
+    background: var(--err-soft);
   }
   #vlab-inspect {
     display: none;
     margin-top: 8px;
-    padding: 6px 8px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--bg2);
+    padding: 7px 9px;
+    border-radius: 3px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-2);
     font-family: var(--mono);
     font-size: 9.5px;
-    line-height: 1.45;
-    color: var(--muted);
+    line-height: 1.5;
+    color: var(--fg-dim);
     word-break: break-all;
   }
-  #vlab-inspect.open {
-    display: block;
+  #vlab-inspect.open { display: block; }
+  #vlab-inspect b { color: var(--fg); }
+  .vlab-copy {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
   }
-  #vlab-inspect b {
-    color: var(--fg);
-  }
+  .vlab-copy:hover { color: var(--fg); }
   .batch-inline {
     display: inline-flex;
     align-items: center;
@@ -1251,6 +1389,7 @@
       <a class="brand" href="./"><i class="brand-mark"></i>zkdoom</a>
       <span class="spec-tag">RV32IM · BITZ · LIGERITO</span>
       <span id="header-backend-pill" class="backend-pill"><i class="live-dot"></i>BOOT</span>
+      <button id="header-validity-pill" class="backend-pill validity-pill" type="button" title="Open Prover Validity Lab (20 cryptographic soundness checks)"><i class="live-dot"></i><span id="header-validity-text">VALIDITY · 20</span></button>
     </div>
     <nav>
       <a href="https://ligerito.rotko.net/" target="_blank" rel="noopener">ligerito.rotko.net</a>
@@ -1317,7 +1456,7 @@
     </div>
 
     <aside class="side-stack">
-      <section id="prover-panel" class="card">
+      <section id="inspector-card" class="card">
         <div class="sec-head">
           <span class="eyebrow">Proof engine</span>
           <span id="prover-badge" class="badge">init</span>
@@ -1325,169 +1464,163 @@
 
         <div id="webgpu-error-bar"></div>
 
-        <div class="ctrl-grid-row">
+        <div class="prover-persist-row">
           <div class="seg-group">
             <button id="btn-be-webgpu" class="active-green" title="Prove on WebGPU GPU shaders">WebGPU</button>
             <button id="btn-be-cpu" title="Prove on CPU Rayon WASM SIMD">CPU</button>
           </div>
-          <button id="btn-compare" title="Run one proof on WebGPU and one on CPU with identical settings">Compare A/B</button>
-        </div>
-
-        <div class="prover-main-row">
           <button id="btn-prover-toggle" class="active-green" type="button">Pause Prover</button>
-          <button id="btn-faulty-test" type="button" title="Tamper the latest honest proof 6 ways (state_hash, ammo/RAM, keymask, gas, OOG, bit-flip) and verify the WASM verifier rejects all 6">Test faulty</button>
-        </div>
-        <div id="faulty-audit-box" aria-live="polite"></div>
-
-        <div class="ctrl-grid-row" style="margin-bottom:8px; flex-wrap:nowrap;">
-          <span class="ctrl-label" style="white-space:nowrap;">Frames / proof</span>
-          <select id="sel-batch" style="width:auto; min-width:0; max-width:190px;">
-            <option value="1">1 frame (low lat)</option>
-            <option value="4">4 frames (1K cyc)</option>
-            <option value="9">9 frames (2K cyc)</option>
-            <option value="19" selected>19 frames (max pFPS)</option>
-            <option value="35">35 frames (1s · 8K)</option>
-          </select>
         </div>
 
-        <div class="ctrl-grid-row" style="margin-bottom:4px;">
-          <span class="ctrl-label">Playback</span>
-          <div class="seg-group">
-            <button id="btn-sync-free" class="active" title="Play DOOM at 35 FPS while proving batches in background">Free-run</button>
-            <button id="btn-sync-lock" title="Smooth playback paced by verified proof credits">Lockstep ✓</button>
-            <button id="btn-sync-raw" title="Pure synchronous loop: advance frames → prove → verify → repeat">Raw</button>
+        <div class="side-tabs" role="tablist" aria-label="Inspector tabs">
+          <button class="side-tab active" type="button" role="tab" aria-selected="true" data-side-tab="prover">Prover</button>
+          <button class="side-tab" type="button" role="tab" aria-selected="false" data-side-tab="validity">Validity <span id="tab-validity-badge" class="tab-pill">20</span></button>
+          <button class="side-tab" type="button" role="tab" aria-selected="false" data-side-tab="gas">Gas <span id="tab-gas-badge" class="tab-pill ok">ok</span></button>
+        </div>
+
+        <div id="prover-panel" class="side-pane active" data-side-pane="prover">
+          <div class="ctrl-grid-row" style="margin-bottom:8px; flex-wrap:nowrap;">
+            <span class="ctrl-label" style="white-space:nowrap;">Frames / proof</span>
+            <select id="sel-batch" style="width:auto; min-width:0; max-width:190px;">
+              <option value="1">1 frame (low lat)</option>
+              <option value="4">4 frames (1K cyc)</option>
+              <option value="9">9 frames (2K cyc)</option>
+              <option value="19" selected>19 frames (max pFPS)</option>
+              <option value="35">35 frames (1s · 8K)</option>
+            </select>
           </div>
-        </div>
-        <div id="sync-hint" class="sync-hint">Free-run: playable 35 FPS preview (prover runs async)</div>
 
-        <div class="boosts-row" aria-label="Performance boosts">
-          <span class="ctrl-label">Boosts</span>
-          <div class="boosts-pills">
-            <button id="btn-opt-fast-guest" class="boost-pill active-green" type="button" title="Use optimized doom_logic_fast_rv32i.elf guest for larger 4K/8K batches">Fast guest</button>
-            <button id="btn-opt-async-verify" class="boost-pill active-green" type="button" title="Overlap CPU verification on a dedicated verifier worker while GPU proves next batch">Async verify</button>
-            <button id="btn-opt-rel100" class="boost-pill" type="button" title="Toggle Rel100 (100b faster verify/open) vs Rel128 (128b)">Rel100</button>
-            <button id="btn-opt-max-cpu" class="boost-pill" type="button" title="Use all hardware CPU workers instead of auto cap">Max CPU</button>
-            <button id="btn-opt-gpu-gkr" class="boost-pill active-green" type="button" title="Toggle fast GPU GKR kernel live without restarting worker">GPU GKR</button>
-          </div>
-        </div>
-
-        <div class="cmp-wrap">
-          <div class="cmp-grid">
-            <div id="cmp-card-gpu" class="cmp-cell">
-              <div class="cmp-head"><span>WebGPU</span><span id="cmp-gpu-tag"></span></div>
-              <div id="cmp-gpu-ms" class="cmp-val">—</div>
-              <div id="cmp-gpu-sub" class="cmp-sub">not run yet</div>
-            </div>
-            <div id="cmp-card-cpu" class="cmp-cell">
-              <div class="cmp-head"><span>CPU SIMD</span><span id="cmp-cpu-tag"></span></div>
-              <div id="cmp-cpu-ms" class="cmp-val">—</div>
-              <div id="cmp-cpu-sub" class="cmp-sub">not run yet</div>
+          <div class="ctrl-grid-row" style="margin-bottom:4px;">
+            <span class="ctrl-label">Playback</span>
+            <div class="seg-group">
+              <button id="btn-sync-free" class="active" title="Play DOOM at 35 FPS while proving batches in background">Free-run</button>
+              <button id="btn-sync-lock" title="Smooth playback paced by verified proof credits">Lockstep ✓</button>
+              <button id="btn-sync-raw" title="Pure synchronous loop: advance frames → prove → verify → repeat">Raw</button>
             </div>
           </div>
-          <div id="cmp-verdict">Click "Compare A/B" or switch backend to measure speedup</div>
-          <div id="cmp-gpu-adapter">detecting GPU adapter…</div>
-        </div>
+          <div id="sync-hint" class="sync-hint">Free-run: playable 35 FPS preview (prover runs async)</div>
 
-        <details class="adv-drawer">
-          <summary>Settings &amp; proof details</summary>
-          <div class="adv-body">
-            <div class="ctrl-grid-row">
-              <div class="ctrl-label-group">
-                <span class="ctrl-label">Policy</span>
-                <div class="seg-group">
-                  <button id="btn-prove-off">Off</button>
-                  <button id="btn-cont-128" class="active-green">128b</button>
-                  <button id="btn-cont-100">100b</button>
+          <div class="boosts-row" aria-label="Performance boosts">
+            <span class="ctrl-label">Boosts</span>
+            <div class="boosts-pills">
+              <button id="btn-opt-fast-guest" class="boost-pill active-green" type="button" title="Use optimized doom_logic_fast_rv32i.elf guest for larger 4K/8K batches">Fast guest</button>
+              <button id="btn-opt-async-verify" class="boost-pill active-green" type="button" title="Overlap CPU verification on a dedicated verifier worker while GPU proves next batch">Async verify</button>
+              <button id="btn-opt-rel100" class="boost-pill" type="button" title="Toggle Rel100 (100b faster verify/open) vs Rel128 (128b)">Rel100</button>
+              <button id="btn-opt-max-cpu" class="boost-pill" type="button" title="Use all hardware CPU workers instead of auto cap">Max CPU</button>
+              <button id="btn-opt-gpu-gkr" class="boost-pill active-green" type="button" title="Toggle fast GPU GKR kernel live without restarting worker">GPU GKR</button>
+            </div>
+          </div>
+
+          <div class="cmp-head-row">
+            <span class="ctrl-label">Benchmark</span>
+            <button id="btn-compare" type="button" title="Run one proof on WebGPU and one on CPU with identical settings">Compare A/B</button>
+          </div>
+          <div class="cmp-wrap">
+            <div class="cmp-grid">
+              <div id="cmp-card-gpu" class="cmp-cell">
+                <div class="cmp-head"><span>WebGPU</span><span id="cmp-gpu-tag"></span></div>
+                <div id="cmp-gpu-ms" class="cmp-val">—</div>
+                <div id="cmp-gpu-sub" class="cmp-sub">not run yet</div>
+              </div>
+              <div id="cmp-card-cpu" class="cmp-cell">
+                <div class="cmp-head"><span>CPU SIMD</span><span id="cmp-cpu-tag"></span></div>
+                <div id="cmp-cpu-ms" class="cmp-val">—</div>
+                <div id="cmp-cpu-sub" class="cmp-sub">not run yet</div>
+              </div>
+            </div>
+            <div id="cmp-verdict">Click "Compare A/B" or switch backend to measure speedup</div>
+            <div id="cmp-gpu-adapter">detecting GPU adapter…</div>
+          </div>
+
+          <details class="adv-drawer">
+            <summary>Settings &amp; proof details</summary>
+            <div class="adv-body">
+              <div class="ctrl-grid-row">
+                <div class="ctrl-label-group">
+                  <span class="ctrl-label">Policy</span>
+                  <div class="seg-group">
+                    <button id="btn-prove-off">Off</button>
+                    <button id="btn-cont-128" class="active-green">128b</button>
+                    <button id="btn-cont-100">100b</button>
+                  </div>
+                </div>
+                <div class="ctrl-actions">
+                  <button id="btn-prove-once">Step</button>
                 </div>
               </div>
-              <div class="ctrl-actions">
-                <button id="btn-prove-once">Step</button>
+
+              <div class="param-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                <label class="param-field"><span class="lbl">Rate</span>
+                  <select id="sel-rate">
+                    <option value="1" selected>1/2</option>
+                    <option value="2">1/4</option>
+                    <option value="3">1/8 (≤9 frames)</option>
+                  </select>
+                </label>
+                <label class="param-field"><span class="lbl">CPU workers</span>
+                  <select id="sel-threads"></select>
+                </label>
               </div>
-            </div>
+              <div class="sync-hint" style="margin-top:6px;">GPU shaders use all GPU cores automatically; CPU workers run R1CS + verify.</div>
 
-            <div class="param-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
-              <label class="param-field"><span class="lbl">Rate</span>
-                <select id="sel-rate">
-                  <option value="1" selected>1/2</option>
-                  <option value="2">1/4</option>
-                  <option value="3">1/8 (≤9 frames)</option>
-                </select>
-              </label>
-              <label class="param-field"><span class="lbl">CPU workers</span>
-                <select id="sel-threads"></select>
-              </label>
+              <dl class="kv">
+                <dt>Proved rate</dt><dd id="p-fps">—</dd>
+                <dt>Prove / verify</dt><dd id="p-times">—</dd>
+                <dt>Verified</dt><dd id="p-count">0 proofs · 0 frames</dd>
+                <dt>Throughput</dt><dd id="p-cps">—</dd>
+                <dt>Proof size</dt><dd id="p-size">—</dd>
+                <dt>Pool / sync</dt><dd id="p-pool">—</dd>
+              </dl>
             </div>
-            <div class="sync-hint" style="margin-top:6px;">GPU shaders use all GPU cores automatically; CPU workers run R1CS + verify.</div>
+          </details>
+        </div>
 
-            <dl class="kv">
-              <dt>Proved rate</dt><dd id="p-fps">—</dd>
-              <dt>Prove / verify</dt><dd id="p-times">—</dd>
-              <dt>Verified</dt><dd id="p-count">0 proofs · 0 frames</dd>
-              <dt>Throughput</dt><dd id="p-cps">—</dd>
-              <dt>Proof size</dt><dd id="p-size">—</dd>
-              <dt>Pool / sync</dt><dd id="p-pool">—</dd>
-            </dl>
+        <div id="validity-panel" class="side-pane" data-side-pane="validity">
+          <div class="sec-head" style="margin-bottom:6px;">
+            <span class="eyebrow">Prover validity lab</span>
+            <span id="vlab-badge" class="badge">ready</span>
           </div>
-        </details>
-      </section>
-
-      <section id="gas-panel" class="card">
-        <details class="adv-drawer gas-drawer" open style="margin-top:0; border-top:0; padding-top:0;">
-          <summary>
-            <span class="gas-sum-left"><span class="eyebrow">RV32IM gas meter</span></span>
-            <span class="gas-sum-right"><span id="gas-badge" class="badge ok">ok</span><span class="gas-chev"></span></span>
-          </summary>
-          <div class="adv-body">
-            <div class="bar-track">
-              <div id="bar-alu" class="bar-seg seg-alu" style="width:0%"></div>
-              <div id="bar-br" class="bar-seg seg-br" style="width:0%"></div>
-              <div id="bar-ram" class="bar-seg seg-ram" style="width:0%"></div>
-              <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
-            </div>
-            <div class="legend">
-              <span id="leg-alu"><i class="dot" style="background:var(--pos)"></i>ALU 0%</span>
-              <span id="leg-br"><i class="dot" style="background:var(--warn)"></i>BR 0%</span>
-              <span id="leg-ram"><i class="dot" style="background:var(--err)"></i>RAM 0%</span>
-              <span id="leg-md"><i class="dot" style="background:var(--cyan)"></i>M 0%</span>
-              <span id="leg-scale">auto</span>
-            </div>
-            <div class="spark-wrap">
-              <canvas id="gas-sparkline" width="360" height="36"></canvas>
-            </div>
-            <div class="gas-stats">
-              <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
-              <div><div class="gs-k">Total</div><div id="m-total-gas" class="gs-v">0</div></div>
-              <div><div class="gs-k">Peak</div><div id="m-peak-gas" class="gs-v">0</div></div>
-              <div><div class="gs-k">Mgas/s</div><div id="m-mgas-s" class="gs-v">0.0</div></div>
-              <div><div class="gs-k">g/cyc</div><div id="m-gpc" class="gs-v">0.000</div></div>
-              <div><div class="gs-k">Render</div><div id="m-fps" class="gs-v">0.0 / 0.0ms</div></div>
-            </div>
+          <p class="vlab-intro">Verify the prover &amp; verifier cryptographically in-browser — cheated frames, flipped bits, replayed proofs, wrong binaries, and forged proving must all fail.</p>
+          <div class="vlab-controls">
+            <button id="btn-vlab-full" type="button" class="active-green" title="Run all 5 cryptographic soundness suites (20 checks) plus proof inspection">Run Full Audit (20)</button>
+            <button id="btn-vlab-inspect" type="button" title="Decode and inspect the latest verified proof commitments and public inputs">Inspect</button>
+            <button id="btn-faulty-test" type="button" title="Quickly run the 6-attack tamper audit on the latest honest proof">Quick 6</button>
           </div>
-        </details>
-      </section>
+          <div id="faulty-audit-box" aria-live="polite"></div>
+          <div id="vlab-rows" class="vlab-rows" aria-live="polite"></div>
+          <div id="vlab-inspect" aria-live="polite"></div>
+        </div>
 
-      <section id="validity-panel" class="card">
-        <details class="adv-drawer gas-drawer" open style="margin-top:0; border-top:0; padding-top:0;">
-          <summary>
-            <span class="gas-sum-left"><span class="eyebrow">Prover validity lab</span></span>
-            <span class="gas-sum-right"><span id="vlab-badge" class="badge">ready</span><span class="gas-chev"></span></span>
-          </summary>
-          <div class="adv-body">
-            <div class="vlab-controls">
-              <button id="btn-vlab-full" type="button" class="active-green" title="Run all 5 cryptographic soundness suites (20 checks) plus proof inspection">Run Full Audit (20)</button>
-              <button id="btn-vlab-inspect" type="button" title="Decode and inspect the latest verified proof commitments and public inputs">Inspect Proof</button>
-            </div>
-            <div class="vlab-pills" aria-label="Individual soundness suites">
-              <button class="vlab-pill" type="button" data-vlab-suite="tamper" title="Tamper 6 public/statement/proof fields">Tamper (6)</button>
-              <button class="vlab-pill" type="button" data-vlab-suite="bitflip" title="Flip 1 bit across 8 proof commitments & sumcheck rounds">Bit-Flip (8)</button>
-              <button class="vlab-pill" type="button" data-vlab-suite="replay" title="Cross-swap proofs between 2 distinct verified batches">Replay (2)</button>
-              <button class="vlab-pill" type="button" data-vlab-suite="wrong_guest" title="Verify proof against a different guest ELF binary">Wrong ELF (1)</button>
-              <button class="vlab-pill" type="button" data-vlab-suite="forged_prove" title="Attempt to prove 3 unsatisfiable forged statements">Forge Prove (3)</button>
-            </div>
-            <div id="vlab-rows" class="vlab-rows" aria-live="polite"></div>
-            <div id="vlab-inspect" aria-live="polite"></div>
+        <div id="gas-panel" class="side-pane" data-side-pane="gas">
+          <div class="sec-head" style="margin-bottom:8px;">
+            <span class="eyebrow">RV32IM gas meter</span>
+            <span id="gas-badge" class="badge ok">ok</span>
           </div>
-        </details>
+          <div class="bar-track">
+            <div id="bar-alu" class="bar-seg seg-alu" style="width:0%"></div>
+            <div id="bar-br" class="bar-seg seg-br" style="width:0%"></div>
+            <div id="bar-ram" class="bar-seg seg-ram" style="width:0%"></div>
+            <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
+          </div>
+          <div class="legend">
+            <span id="leg-alu"><i class="dot" style="background:var(--pos)"></i>ALU 0%</span>
+            <span id="leg-br"><i class="dot" style="background:var(--warn)"></i>BR 0%</span>
+            <span id="leg-ram"><i class="dot" style="background:var(--err)"></i>RAM 0%</span>
+            <span id="leg-md"><i class="dot" style="background:var(--cyan)"></i>M 0%</span>
+            <span id="leg-scale">auto</span>
+          </div>
+          <div class="spark-wrap">
+            <canvas id="gas-sparkline" width="360" height="36"></canvas>
+          </div>
+          <div class="gas-stats">
+            <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
+            <div><div class="gs-k">Total</div><div id="m-total-gas" class="gs-v">0</div></div>
+            <div><div class="gs-k">Peak</div><div id="m-peak-gas" class="gs-v">0</div></div>
+            <div><div class="gs-k">Mgas/s</div><div id="m-mgas-s" class="gs-v">0.0</div></div>
+            <div><div class="gs-k">g/cyc</div><div id="m-gpc" class="gs-v">0.000</div></div>
+            <div><div class="gs-k">Render</div><div id="m-fps" class="gs-v">0.0 / 0.0ms</div></div>
+          </div>
+        </div>
       </section>
     </aside>
   </div>
@@ -1577,7 +1710,12 @@ const btnVlabFull = document.getElementById("btn-vlab-full");
 const btnVlabInspect = document.getElementById("btn-vlab-inspect");
 const vlabRows = document.getElementById("vlab-rows");
 const vlabInspect = document.getElementById("vlab-inspect");
-const vlabSuiteBtns = Array.from(document.querySelectorAll("[data-vlab-suite]"));
+const headerValidityPill = document.getElementById("header-validity-pill");
+const headerValidityText = document.getElementById("header-validity-text");
+const tabValidityBadge = document.getElementById("tab-validity-badge");
+const tabGasBadge = document.getElementById("tab-gas-badge");
+const sideTabBtns = Array.from(document.querySelectorAll("[data-side-tab]"));
+const sidePanes = Array.from(document.querySelectorAll("[data-side-pane]"));
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -1841,10 +1979,12 @@ function updateGasHud(stats, wallMs) {
   if (stats.out_of_gas) {
     gasBadge.textContent = "oog";
     gasBadge.className = "badge oog";
+    if (tabGasBadge) { tabGasBadge.textContent = "oog"; tabGasBadge.className = "tab-pill oog"; }
     oogBanner.classList.add("active");
   } else {
     gasBadge.textContent = "ok";
     gasBadge.className = "badge ok";
+    if (tabGasBadge) { tabGasBadge.textContent = "ok"; tabGasBadge.className = "tab-pill ok"; }
     oogBanner.classList.remove("active");
   }
 
@@ -3688,35 +3828,77 @@ async function runFaultyFrameAuditUi() {
 window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
 
 const VLAB_SUITE_META = [
-  ["tamper", "Tamper", 6],
-  ["bitflip", "Bit-Flip", 8],
-  ["replay", "Replay", 2],
-  ["wrong_guest", "Wrong ELF", 1],
-  ["forged_prove", "Forge Prove", 3],
+  ["tamper", "Tamper", 6, "Forge state hash, +99 ammo, fake keys, gas, OOG, byte"],
+  ["bitflip", "Bit-Flip", 8, "Flip 1 bit in CM1/CM2 roots, sumchecks, GKR/GP, final PC"],
+  ["replay", "Replay", 2, "Swap valid proofs between 2 consecutive DOOM frames"],
+  ["wrong_guest", "Wrong ELF", 1, "Verify proof against a different RV32IM DOOM binary"],
+  ["forged_prove", "Forge Prove", 3, "Force prover to attempt 3 cheated statements & refuse"],
 ];
+
+function setSideTab(tabName) {
+  const valid = ["prover", "validity", "gas"].includes(tabName) ? tabName : "prover";
+  for (const btn of sideTabBtns) {
+    const active = btn.dataset.sideTab === valid;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  }
+  for (const pane of sidePanes) {
+    pane.classList.toggle("active", pane.dataset.sidePane === valid);
+  }
+}
+
+window.__setSideTab = setSideTab;
+for (const btn of sideTabBtns) {
+  btn.onclick = () => setSideTab(btn.dataset.sideTab);
+}
+if (headerValidityPill) {
+  headerValidityPill.onclick = () => {
+    setSideTab("validity");
+    const card = document.getElementById("inspector-card");
+    if (card && window.innerWidth < 1024) {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+}
+
+function syncValidityStatusBadges(state, text, headerText) {
+  if (tabValidityBadge) {
+    tabValidityBadge.className = `tab-pill${state ? ` ${state}` : ""}`;
+    tabValidityBadge.textContent = text;
+  }
+  if (headerValidityPill && headerValidityText) {
+    headerValidityPill.className = `backend-pill validity-pill${state ? ` ${state}` : ""}`;
+    headerValidityText.textContent = headerText;
+  }
+}
 
 function setVlabButtonsDisabled(disabled) {
   if (btnVlabFull) btnVlabFull.disabled = disabled;
   if (btnVlabInspect) btnVlabInspect.disabled = disabled;
-  for (const b of vlabSuiteBtns) b.disabled = disabled;
+  if (btnFaultyTest) btnFaultyTest.disabled = disabled;
+  if (vlabRows) {
+    for (const b of vlabRows.querySelectorAll(".vlab-run-btn")) b.disabled = disabled;
+  }
 }
 
 function renderVlabRows() {
   if (!vlabRows) return;
   vlabRows.textContent = "";
-  for (const [key, label, expected] of VLAB_SUITE_META) {
+  for (const [key, label, expected, desc] of VLAB_SUITE_META) {
     const st = vlabSuiteState[key];
     const row = document.createElement("div");
     row.className = "vlab-row";
     const head = document.createElement("div");
     head.className = "vlab-row-head";
+    const left = document.createElement("div");
+    left.className = "vlab-row-left";
     const name = document.createElement("span");
     name.className = "vlab-row-name";
     name.textContent = label;
     const meta = document.createElement("span");
     meta.className = "vlab-row-meta";
     if (!st) {
-      meta.textContent = `0/${expected} idle`;
+      meta.textContent = `idle`;
     } else if (st.running) {
       row.classList.add("busy");
       meta.textContent = "running…";
@@ -3727,11 +3909,26 @@ function renderVlabRows() {
       const ok = Boolean(st.honest_ok && st.rejected === st.total && st.total > 0);
       row.classList.add(ok ? "ok" : "fail");
       const ms = Number.isFinite(st.elapsed_ms) ? `${Math.round(st.elapsed_ms)}ms` : "";
-      meta.textContent = `${st.rejected}/${st.total} ${ok ? "rejected" : "FAIL"} ${ms}`.trim();
+      meta.textContent = `${st.rejected}/${st.total} ${ok ? "✓" : "FAIL"} ${ms}`.trim();
     }
-    head.appendChild(name);
-    head.appendChild(meta);
+    left.appendChild(name);
+    left.appendChild(meta);
+    const runBtn = document.createElement("button");
+    runBtn.type = "button";
+    runBtn.className = "vlab-run-btn";
+    runBtn.dataset.vlabSuite = key;
+    runBtn.textContent = `Run (${expected})`;
+    runBtn.disabled = vlabRunning;
+    runBtn.onclick = () => { runValidityLabUi(key); };
+    head.appendChild(left);
+    head.appendChild(runBtn);
     row.appendChild(head);
+
+    const descEl = document.createElement("div");
+    descEl.className = "vlab-row-desc";
+    descEl.textContent = desc;
+    row.appendChild(descEl);
+
     if (st && Array.isArray(st.cases) && st.cases.length > 0) {
       const chips = document.createElement("div");
       chips.className = "vlab-chips";
@@ -3764,17 +3961,28 @@ function renderVlabInspect(info) {
     ["policy", `${info.policy} · ${Number(info.payload_bytes || 0).toLocaleString()} B · ${info.cycles} cyc`],
     ["state_hash", `${hashHex} · final_pc=${pcHex} · gas=${info.gas_used} · oog=${info.out_of_gas}`],
     ["inputs/ram", `keymask=0x${((info.input_keymask || 0) >>> 0).toString(16)} · ammo_ram=${ammo}`],
-    ["cm1_root", cm1, info.cm1_root_hex || ""],
-    ["cm2_root", cm2, info.cm2_root_hex || ""],
+    ["cm1_root", cm1, info.cm1_root_hex || "", true],
+    ["cm2_root", cm2, info.cm2_root_hex || "", true],
     ["structure", `sub_proofs=${info.sub_proofs_count} · if_col_claims=${info.if_col_claims_count}`],
   ];
-  for (const [k, v, fullTitle] of lines) {
+  for (const [k, v, fullTitle, copyable] of lines) {
     const div = document.createElement("div");
     const b = document.createElement("b");
     b.textContent = `${k}: `;
     const span = document.createElement("span");
     span.textContent = v;
-    if (fullTitle) span.title = fullTitle;
+    if (fullTitle) span.title = copyable ? `Click to copy full hex: ${fullTitle}` : fullTitle;
+    if (copyable && fullTitle) {
+      span.className = "vlab-copy";
+      span.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(fullTitle);
+          const prev = span.textContent;
+          span.textContent = "copied!";
+          setTimeout(() => { span.textContent = prev; }, 900);
+        } catch (_) {}
+      };
+    }
     div.appendChild(b);
     div.appendChild(span);
     vlabInspect.appendChild(div);
@@ -3812,6 +4020,7 @@ async function runValidityLabUi(suite = "full") {
     vlabBadge.className = "badge";
     vlabBadge.textContent = "running…";
   }
+  syncValidityStatusBadges("busy", "…", "VALIDITY · …");
   const markKeys = suite === "full" ? VLAB_SUITE_META.map((m) => m[0]) : (suite === "inspect" ? [] : [suite]);
   for (const k of markKeys) vlabSuiteState[k] = { running: true };
   renderVlabRows();
@@ -3877,6 +4086,11 @@ async function runValidityLabUi(suite = "full") {
         vlabBadge.textContent = ok
           ? `${report.rejected}/${report.total} sound`
           : `${report.rejected}/${report.total} fail`;
+        syncValidityStatusBadges(
+          ok ? "ok" : "err",
+          ok ? `${report.rejected}/${report.total} ✓` : "FAIL",
+          ok ? `${report.rejected}/${report.total} SOUND ✓` : `${report.rejected}/${report.total} FAIL`,
+        );
       }
     } else if (suite === "inspect") {
       renderVlabInspect(report);
@@ -3893,6 +4107,15 @@ async function runValidityLabUi(suite = "full") {
         vlabBadge.textContent = ok
           ? `${suite} ${report.rejected}/${report.total}`
           : `${suite} fail`;
+        const allRanOk = VLAB_SUITE_META.every(([k]) => {
+          const s = vlabSuiteState[k];
+          return s && !s.skipped && s.honest_ok && s.rejected === s.total && s.total > 0;
+        });
+        if (allRanOk) {
+          syncValidityStatusBadges("ok", "20/20 ✓", "20/20 SOUND ✓");
+        } else {
+          syncValidityStatusBadges(ok ? "ok" : "err", ok ? `${report.rejected}/${report.total} ✓` : "FAIL", ok ? `${suite.toUpperCase()} ${report.rejected}/${report.total} ✓` : "VALIDITY FAIL");
+        }
       }
     }
     return report;
@@ -3907,6 +4130,7 @@ async function runValidityLabUi(suite = "full") {
       vlabBadge.className = "badge err";
       vlabBadge.textContent = "error";
     }
+    syncValidityStatusBadges("err", "ERR", "VALIDITY ERR");
     return { error: String(err.message || err) };
   } finally {
     vlabRunning = false;
@@ -3922,9 +4146,6 @@ renderVlabRows();
   }
   if (btnVlabInspect) {
     btnVlabInspect.onclick = () => { runValidityLabUi("inspect"); };
-  }
-  for (const b of vlabSuiteBtns) {
-    b.onclick = () => { runValidityLabUi(b.dataset.vlabSuite); };
   }
 
   if (btnProverToggle) {
