@@ -453,6 +453,27 @@ impl LigeritoVmLogicProver {
         "cpu".to_string()
     }
 
+    /// Human-readable WebGPU adapter name and device type (e.g. `"AMD ... (DiscreteGpu)"`).
+    pub fn webgpu_adapter_name(&self) -> Option<String> {
+        #[cfg(feature = "webgpu")]
+        {
+            if let Some(pcs) = self.gpu_pcs.as_ref() {
+                let info = pcs.device().adapter.get_info();
+                let name = if !info.name.trim().is_empty() {
+                    info.name.trim().to_string()
+                } else if !info.driver_info.trim().is_empty() {
+                    info.driver_info.trim().to_string()
+                } else if !info.driver.trim().is_empty() {
+                    info.driver.trim().to_string()
+                } else {
+                    format!("{:?}", info.backend)
+                };
+                return Some(format!("{name} ({:?})", info.device_type));
+            }
+        }
+        None
+    }
+
     /// Async proving path: uses the resident WebGPU prover when bound and
     /// falls back to the synchronous CPU prover otherwise (same prepare /
     /// verify / commit pipeline as the sync path).

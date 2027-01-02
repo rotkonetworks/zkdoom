@@ -97,9 +97,9 @@
     border-bottom: 1px solid var(--head-rule);
   }
   .topbar {
-    max-width: 1200px;
+    max-width: 1440px;
     margin: 0 auto;
-    padding: 11px 22px;
+    padding: 8px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -216,17 +216,11 @@
   }
 
   .page {
-    max-width: 1200px;
+    max-width: 1440px;
     margin: 0 auto;
-    padding: 20px 22px 44px;
+    padding: 12px 18px 28px;
   }
 
-  /* Editorial specimen intro */
-  .intro {
-    padding-bottom: 16px;
-    margin-bottom: 20px;
-    border-bottom: 1px solid var(--line);
-  }
   .eyebrow {
     font-family: var(--mono);
     font-size: 10px;
@@ -236,33 +230,97 @@
     color: var(--fg-mute);
     margin: 0;
   }
-  .intro .eyebrow { color: var(--accent); margin-bottom: 5px; }
-  .intro h1 {
-    margin: 0;
-    font-family: var(--display);
-    font-size: clamp(21px, 2.3vw, 27px);
-    font-weight: 600;
-    letter-spacing: -0.025em;
-    line-height: 1.18;
-    color: var(--fg);
-  }
-  .intro p {
-    margin: 6px 0 0;
-    font-size: 13px;
-    color: var(--fg-dim);
-    max-width: 78ch;
-  }
 
-  /* Two-column instrument stage */
+  /* Two-column big-screen instrument stage */
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(350px, 1fr);
-    gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 336px;
+    gap: 16px;
     align-items: start;
   }
   @media (max-width: 980px) {
     .layout { grid-template-columns: 1fr; }
   }
+
+  /* Sleek info bar fused directly on top of the DOOM screen */
+  .doom-hud-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line-2);
+  }
+  @media (max-width: 680px) {
+    .doom-hud-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .doom-hud-cell {
+    padding: 7px 12px;
+    border-right: 1px solid var(--line);
+    min-width: 0;
+  }
+  .doom-hud-cell:last-child { border-right: 0; }
+  .doom-hud-cell .hud-v { font-size: 19px; line-height: 1.15; }
+  .doom-hud-cell .hud-v.state-text { font-size: 12px; min-height: 22px; }
+
+  /* Plain top-level prover row */
+  .prover-main-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  #btn-prover-toggle {
+    flex: 1 1 auto;
+    padding: 7px 10px;
+    font-weight: 600;
+    font-size: 11.5px;
+    text-align: center;
+  }
+  .batch-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+  }
+  .batch-inline select { width: auto; min-width: 58px; padding: 6px 6px; }
+
+  /* GPU adapter line inside comparison card */
+  #cmp-gpu-adapter {
+    padding: 4px 10px 6px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--fg-mute);
+    text-align: center;
+    border-top: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Collapsed advanced drawer */
+  details.adv-drawer {
+    margin-top: 8px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  details.adv-drawer summary {
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details.adv-drawer summary::-webkit-details-marker { display: none; }
+  details.adv-drawer summary::after { content: "+"; font-size: 12px; color: var(--fg-dim); }
+  details.adv-drawer[open] summary::after { content: "−"; }
+  details.adv-drawer summary:hover { color: var(--fg); }
+  .adv-body { padding-top: 10px; }
 
   .stage-card,
   .card {
@@ -963,37 +1021,31 @@
 </header>
 
 <main class="page">
-  <div class="intro">
-    <p class="eyebrow">Pure RV32IM in-browser proving · zero WASM proved</p>
-    <h1>Real 1993 DOOM, proved tic-by-tic on WebGPU.</h1>
-    <p>Client-side FastMachine renders <code>doom_rv32i.elf</code> with live gas metering while a dedicated Rayon worker proves <code>doom_logic_rv32i.elf</code> via BitZ-native Ligerito commitments.</p>
-  </div>
-
-  <div class="hud-strip" aria-label="Live performance telemetry">
-    <div class="hud-tile">
-      <div class="hud-k">Game FPS</div>
-      <div id="hero-game-fps" class="hud-v">—</div>
-      <div id="hero-game-sub" class="hud-sub">booting FastMachine…</div>
-    </div>
-    <div class="hud-tile">
-      <div class="hud-k">Proved FPS</div>
-      <div id="hero-proved-fps" class="hud-v">—</div>
-      <div id="hero-proved-sub" class="hud-sub">waiting for proof #1</div>
-    </div>
-    <div class="hud-tile">
-      <div class="hud-k">Prover state</div>
-      <div id="hero-state" class="hud-v state-text warn"><i id="hero-state-dot" class="state-dot boot"></i><span id="hero-state-label">BOOTING…</span></div>
-      <div id="hero-state-sub" class="hud-sub">loading assets…</div>
-    </div>
-    <div class="hud-tile">
-      <div class="hud-k">WebGPU vs CPU</div>
-      <div id="hero-speedup" class="hud-v state-text muted">UNMEASURED</div>
-      <div id="hero-speedup-sub" class="hud-sub">click Compare A/B below</div>
-    </div>
-  </div>
-
   <div class="layout">
     <div class="stage-card">
+      <div class="doom-hud-bar" aria-label="Live performance telemetry">
+        <div class="doom-hud-cell">
+          <div class="hud-k">Game FPS</div>
+          <div id="hero-game-fps" class="hud-v">—</div>
+          <div id="hero-game-sub" class="hud-sub">booting…</div>
+        </div>
+        <div class="doom-hud-cell">
+          <div class="hud-k">Proved FPS</div>
+          <div id="hero-proved-fps" class="hud-v">—</div>
+          <div id="hero-proved-sub" class="hud-sub">starting prover…</div>
+        </div>
+        <div class="doom-hud-cell">
+          <div class="hud-k">Prover</div>
+          <div id="hero-state" class="hud-v state-text warn"><i id="hero-state-dot" class="state-dot boot"></i><span id="hero-state-label">BOOTING…</span></div>
+          <div id="hero-state-sub" class="hud-sub">loading assets…</div>
+        </div>
+        <div class="doom-hud-cell">
+          <div class="hud-k">WebGPU vs CPU</div>
+          <div id="hero-speedup" class="hud-v state-text muted">UNMEASURED</div>
+          <div id="hero-speedup-sub" class="hud-sub">click Compare A/B</div>
+        </div>
+      </div>
+
       <div class="screen-wrap">
         <canvas id="screen" width="320" height="200"></canvas>
         <div id="canvas-hud">0 FPS <span class="hud-dim">· booting</span></div>
@@ -1032,29 +1084,23 @@
         <div id="webgpu-error-bar"></div>
 
         <div class="ctrl-grid-row">
-          <div class="ctrl-label-group">
-            <span class="ctrl-label">Backend</span>
-            <div class="seg-group">
-              <button id="btn-be-webgpu" class="active-green" title="Prove on WebGPU GPU shaders">WebGPU</button>
-              <button id="btn-be-cpu" title="Prove on CPU Rayon WASM SIMD">CPU</button>
-            </div>
+          <div class="seg-group">
+            <button id="btn-be-webgpu" class="active-green" title="Prove on WebGPU GPU shaders">WebGPU</button>
+            <button id="btn-be-cpu" title="Prove on CPU Rayon WASM SIMD">CPU</button>
           </div>
           <button id="btn-compare" title="Run one proof on WebGPU and one on CPU with identical settings">Compare A/B</button>
         </div>
 
-        <div class="ctrl-grid-row">
-          <div class="ctrl-label-group">
-            <span class="ctrl-label">Prover</span>
-            <div class="seg-group">
-              <button id="btn-prove-off">Off</button>
-              <button id="btn-cont-128" class="active-green">On (128b)</button>
-              <button id="btn-cont-100">100b</button>
-            </div>
-          </div>
-          <div class="ctrl-actions">
-            <button id="btn-prove-once">Step</button>
-            <button id="btn-sync">Free-run</button>
-          </div>
+        <div class="prover-main-row">
+          <button id="btn-prover-toggle" class="active-green" type="button">Pause Prover</button>
+          <label class="batch-inline"><span class="lbl">Batch</span>
+            <select id="sel-batch">
+              <option value="1">1t</option>
+              <option value="4">4t</option>
+              <option value="6" selected>6t</option>
+              <option value="12">12t</option>
+            </select>
+          </label>
         </div>
 
         <div class="cmp-wrap">
@@ -1071,39 +1117,52 @@
             </div>
           </div>
           <div id="cmp-verdict">Click "Compare A/B" or switch backend to measure speedup</div>
+          <div id="cmp-gpu-adapter">detecting GPU adapter…</div>
         </div>
 
-        <div class="param-grid">
-          <label class="param-field"><span class="lbl">Batch</span>
-            <select id="sel-batch">
-              <option value="1">1t</option>
-              <option value="4">4t</option>
-              <option value="6" selected>6t</option>
-              <option value="12">12t</option>
-            </select>
-          </label>
-          <label class="param-field"><span class="lbl">Rate</span>
-            <select id="sel-rate">
-              <option value="1" selected>1/2</option>
-              <option value="2">1/4</option>
-              <option value="3">1/8 (≤6t)</option>
-            </select>
-          </label>
-          <label class="param-field"><span class="lbl">Threads</span>
-            <select id="sel-threads"></select>
-          </label>
-        </div>
+        <details class="adv-drawer">
+          <summary>Settings &amp; proof details</summary>
+          <div class="adv-body">
+            <div class="ctrl-grid-row">
+              <div class="ctrl-label-group">
+                <span class="ctrl-label">Policy</span>
+                <div class="seg-group">
+                  <button id="btn-prove-off">Off</button>
+                  <button id="btn-cont-128" class="active-green">128b</button>
+                  <button id="btn-cont-100">100b</button>
+                </div>
+              </div>
+              <div class="ctrl-actions">
+                <button id="btn-prove-once">Step</button>
+                <button id="btn-sync">Free-run</button>
+              </div>
+            </div>
 
-        <dl class="kv">
-          <dt>Proved rate</dt><dd id="p-fps">—</dd>
-          <dt>Prove / verify</dt><dd id="p-times">—</dd>
-          <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
-          <dt>Throughput</dt><dd id="p-cps">—</dd>
-          <dt>Proof size</dt><dd id="p-size">—</dd>
-          <dt>Pool / sync</dt><dd id="p-pool">—</dd>
-        </dl>
+            <div class="param-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+              <label class="param-field"><span class="lbl">Rate</span>
+                <select id="sel-rate">
+                  <option value="1" selected>1/2</option>
+                  <option value="2">1/4</option>
+                  <option value="3">1/8 (≤6t)</option>
+                </select>
+              </label>
+              <label class="param-field"><span class="lbl">CPU Threads</span>
+                <select id="sel-threads"></select>
+              </label>
+            </div>
 
-        <div id="proof-status">initializing worker...</div>
+            <dl class="kv">
+              <dt>Proved rate</dt><dd id="p-fps">—</dd>
+              <dt>Prove / verify</dt><dd id="p-times">—</dd>
+              <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
+              <dt>Throughput</dt><dd id="p-cps">—</dd>
+              <dt>Proof size</dt><dd id="p-size">—</dd>
+              <dt>Pool / sync</dt><dd id="p-pool">—</dd>
+            </dl>
+
+            <div id="proof-status">initializing worker...</div>
+          </div>
+        </details>
       </section>
 
       <section id="gas-panel" class="card">
@@ -1210,6 +1269,8 @@ const cmpGpuSub = document.getElementById("cmp-gpu-sub");
 const cmpCpuMs = document.getElementById("cmp-cpu-ms");
 const cmpCpuSub = document.getElementById("cmp-cpu-sub");
 const cmpVerdict = document.getElementById("cmp-verdict");
+const cmpGpuAdapter = document.getElementById("cmp-gpu-adapter");
+const btnProverToggle = document.getElementById("btn-prover-toggle");
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -1270,6 +1331,7 @@ let logicElfBytes = null;
 let compiledWasmModule = null;
 let fallbackLogicProver = null;
 let proverBackend = "cpu"; // "webgpu" | "cpu" — active proving backend
+let proverAdapterName = null;
 let proverWebGpuError = null;
 let disableWebGpu = false;
 let useMainThreadFallback = false;
@@ -1496,7 +1558,15 @@ function updateCompareUi() {
   const c = cmpStats.cpu;
   const isGpu = proverBackend === "webgpu" && workerReady && !workerBooting;
   const isCpu = proverBackend === "cpu" && workerReady && !workerBooting;
-  if (cmpCardGpu) cmpCardGpu.className = isGpu ? "cmp-cell active-gpu" : "cmp-cell";
+  if (cmpCardGpu) {
+    cmpCardGpu.className = isGpu ? "cmp-cell active-gpu" : "cmp-cell";
+    if (proverAdapterName) cmpCardGpu.title = proverAdapterName;
+  }
+  if (cmpGpuAdapter) {
+    cmpGpuAdapter.textContent = proverAdapterName
+      ? `GPU: ${proverAdapterName}`
+      : (disableWebGpu ? "GPU: disabled (CPU mode)" : (proverWebGpuError ? "GPU: unavailable (CPU fallback)" : "detecting GPU adapter…"));
+  }
   if (cmpCardCpu) cmpCardCpu.className = isCpu ? "cmp-cell active-cpu" : "cmp-cell";
   if (cmpGpuTag) cmpGpuTag.textContent = isGpu ? "ACTIVE" : "";
   if (cmpCpuTag) cmpCpuTag.textContent = isCpu ? "ACTIVE" : "";
@@ -1609,6 +1679,16 @@ function updatePoolUi() {
     btnBeCpu.className = disableWebGpu ? "active-cyan" : (!booting && proverBackend === "cpu" ? "active-cyan" : "");
     btnBeWebGpu.disabled = comparingAB;
     btnBeCpu.disabled = comparingAB;
+  }
+  if (btnProverToggle) {
+    if (continuousMode !== null) {
+      btnProverToggle.textContent = "Pause Prover";
+      btnProverToggle.className = "active";
+    } else {
+      btnProverToggle.textContent = "Start Prover";
+      btnProverToggle.className = "primary";
+    }
+    btnProverToggle.disabled = comparingAB;
   }
   btnSync.textContent = lockstepMode ? "Lockstep" : "Free-run";
   btnSync.classList.toggle("active", lockstepMode);
@@ -1740,11 +1820,13 @@ function spawnProverWorker(threads) {
         workerBooting = false;
         activeThreads = msg.threads || threads;
         proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
+        proverAdapterName = msg.adapterName || null;
         proverWebGpuError = msg.webgpuError || null;
         proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
         proverBadge.className = "badge ok";
         if (proverBackend === "webgpu") {
-          proofEl.innerHTML = `<span class="ok">worker ready</span> · WebGPU GPU prover active (${activeThreads}T rayon)`;
+          const adTxt = proverAdapterName ? ` · ${proverAdapterName}` : "";
+          proofEl.innerHTML = `<span class="ok">worker ready</span> · WebGPU${adTxt} (${activeThreads}T rayon)`;
         } else if (proverWebGpuError) {
           proofEl.innerHTML = `<span class="warn">worker ready (${activeThreads}T CPU fallback)</span> · ${proverWebGpuError}`;
         } else {
@@ -1836,6 +1918,9 @@ async function initProverWithFallback(threads) {
     }
     if (typeof fallbackLogicProver.webgpu_adapter === "function") {
       proverBackend = fallbackLogicProver.webgpu_adapter() === "webgpu" ? "webgpu" : "cpu";
+    }
+    if (typeof fallbackLogicProver.webgpu_adapter_name === "function") {
+      proverAdapterName = fallbackLogicProver.webgpu_adapter_name() || null;
     }
     activeThreads = mainThreads;
     workerReady = true;
@@ -2079,6 +2164,7 @@ async function main() {
       worker_prover: !useMainThreadFallback,
       backend: proverBackend,
       webgpu: proverBackend === "webgpu",
+      webgpu_adapter_name: proverAdapterName,
       webgpu_error: proverWebGpuError,
       user_agent: navigator.userAgent,
       load_ms: Number(loadMs.toFixed(1)),
@@ -2303,6 +2389,9 @@ async function main() {
   btnProveOff.onclick = () => setContinuousMode(null);
   btnCont100.onclick = () => setContinuousMode("100");
   btnCont128.onclick = () => setContinuousMode("128");
+  if (btnProverToggle) {
+    btnProverToggle.onclick = () => setContinuousMode(continuousMode === null ? "128" : null);
+  }
   btnProveOnce.onclick = () => kickProof(false, false);
   btnSync.onclick = () => {
     lockstepMode = !lockstepMode;

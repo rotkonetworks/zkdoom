@@ -77,6 +77,7 @@ self.onmessage = async (e) => {
         webgpu: backend === "webgpu",
         backend,
         adapter: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : backend,
+        adapterName: typeof prover.webgpu_adapter_name === "function" ? prover.webgpu_adapter_name() : null,
         webgpuError,
       });
       return;

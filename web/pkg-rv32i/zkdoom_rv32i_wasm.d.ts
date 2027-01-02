@@ -55,6 +55,10 @@ export class LigeritoVmLogicProver {
      */
     webgpu_adapter(): string;
     /**
+     * Human-readable WebGPU adapter name and device type (e.g. `"AMD ... (DiscreteGpu)"`).
+     */
+    webgpu_adapter_name(): string | undefined;
+    /**
      * Last error returned by `init_webgpu()`, if initialization failed.
      */
     webgpu_error(): string | undefined;
@@ -350,6 +354,7 @@ export interface InitOutput {
     readonly ligeritovmlogicprover_step_and_prove_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove_batch_async: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, number];
+    readonly ligeritovmlogicprover_webgpu_adapter_name: (a: number) => [number, number];
     readonly ligeritovmlogicprover_webgpu_error: (a: number) => [number, number];
     readonly prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
