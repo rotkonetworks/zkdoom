@@ -1415,6 +1415,116 @@
   .err { color: var(--err); }
   .warn { color: var(--warn); }
 
+  /* Technical & Post-Quantum FAQ */
+  .faq-section {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line-2);
+  }
+  .faq-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .faq-head-note {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--fg-mute);
+  }
+  .faq-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .faq-grid { grid-template-columns: 1fr; }
+  }
+  .faq-item {
+    background: var(--bg-card);
+    border: 1px solid var(--line-2);
+    border-radius: 1px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .faq-item[open] {
+    border-color: color-mix(in srgb, var(--gold) 52%, var(--line-2));
+  }
+  .faq-item > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 11px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--display);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.015em;
+    color: var(--fg);
+    background: var(--bg-2);
+    user-select: none;
+  }
+  .faq-item > summary::-webkit-details-marker { display: none; }
+  .faq-item > summary::after {
+    content: "+";
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--gold);
+    flex: 0 0 auto;
+  }
+  .faq-item[open] > summary {
+    color: var(--gold);
+    border-bottom: 1px solid var(--line);
+  }
+  [data-theme="light"] .faq-item[open] > summary {
+    color: var(--accent);
+  }
+  .faq-item[open] > summary::after {
+    content: "−";
+  }
+  .faq-body {
+    padding: 11px 13px 12px;
+    font-size: 12px;
+    line-height: 1.56;
+    color: var(--fg-dim);
+  }
+  .faq-body p {
+    margin: 0 0 8px;
+  }
+  .faq-body p:last-child {
+    margin-bottom: 0;
+  }
+  .faq-body ul {
+    margin: 4px 0 8px;
+    padding-left: 18px;
+  }
+  .faq-body li {
+    margin-bottom: 3px;
+  }
+  .faq-jump {
+    margin-top: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    font-weight: 600;
+    color: var(--pos);
+    background: var(--pos-soft);
+    border-color: color-mix(in srgb, var(--pos) 45%, transparent);
+  }
+  .faq-jump:hover {
+    color: var(--fg);
+    border-color: var(--pos);
+  }
+
   #bench-result {
     display: none;
     margin-top: 18px;
@@ -1440,6 +1550,7 @@
       <button id="header-validity-pill" class="backend-pill validity-pill" type="button" title="Open Prover Validity Lab (20 cryptographic soundness checks)"><i class="live-dot"></i><span id="header-validity-text">VALIDITY · 20</span></button>
     </div>
     <nav>
+      <a href="#faq">FAQ</a>
       <a href="https://ligerito.rotko.net/" target="_blank" rel="noopener">ligerito.rotko.net</a>
       <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">github/ligerito</a>
       <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">github/zkdoom</a>
@@ -1679,7 +1790,7 @@
       <article class="spec-card">
         <div class="spec-num">01 / Dual RV32IM guests</div>
         <h2>Zero WASM proved</h2>
-        <p><code>doom_rv32i.elf</code> + <code>doom1.wad</code> executes on client-side FastMachine with gas metering (ALU 1, branch 2, RAM 3, M-ext 3). <code>doom_logic_rv32i.elf</code> runs E1M1 physics/AI/combat and is proved end-to-end in a Rayon Web Worker.</p>
+        <p><code>doom_rv32i.elf</code> + <code>doom1.wad</code> executes on client-side FastMachine with gas metering (ALU 1, branch 2, RAM 3, M-ext 3). <code>doom_logic_fast_rv32i.elf</code> / <code>doom_logic_rv32i.elf</code> runs E1M1 physics/AI/combat and is proved in-browser on WebGPU shaders or Rayon WASM SIMD.</p>
       </article>
       <article class="spec-card">
         <div class="spec-num">02 / BitZ + Ligerito</div>
@@ -1696,6 +1807,94 @@
         <h2>Verified playback</h2>
         <p><code>Free-run</code> previews DOOM at 35 FPS while proving async; <code>Lockstep</code> paces playback from verified proof credits; <code>Raw</code> runs a strict synchronous <code>frames → prove → verify → repeat</code> loop. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</p>
       </article>
+    </div>
+  </section>
+
+  <section id="faq" class="faq-section">
+    <div class="faq-head">
+      <p class="eyebrow">Frequently asked questions</p>
+      <span class="faq-head-note">Post-quantum · RV32IM soundness · On-chain verification</span>
+    </div>
+    <div class="faq-grid">
+      <details class="faq-item" open>
+        <summary>Is this actually proving real 1993 DOOM, or faking it in JavaScript?</summary>
+        <div class="faq-body">
+          <p>It runs two real <strong>RV32IM ELF binaries</strong> inside our pure-Rust zkVM (<code>ligerito-vm</code>) compiled to WASM + WebGPU:</p>
+          <ul>
+            <li><code>doom_rv32i.elf</code> + <code>doom1.wad</code> renders the 320×200 framebuffer with deterministic gas metering.</li>
+            <li><code>doom_logic_fast_rv32i.elf</code> (or standard <code>doom_logic_rv32i.elf</code>) executes E1M1 physics, AI, ammo, and combat state transitions and is proved end-to-end on <strong>WebGPU WGSL shaders</strong> (with Rayon WASM SIMD fallback) and checked in a separate <strong>Verifier Web Worker</strong>.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="faq-item" open>
+        <summary>How do I know the verifier isn't faking "ok=true"?</summary>
+        <div class="faq-body">
+          <p>You can try to break it live right inside the browser. Click <strong>Validity</strong> in the right inspector (or the pill in the top bar) and press <strong>Run Full Audit (20)</strong>:</p>
+          <ul>
+            <li><strong>Tamper (6):</strong> forged state hash, +99 ammo RAM, fake keymask, gas − 1, flipped OOG flag, corrupted proof byte.</li>
+            <li><strong>Bit-Flip (8):</strong> single-bit flips across <code>cm1_root</code>, <code>cm2_root</code>, sumchecks, bitwise zerocheck, grand-product, and <code>final_pc</code>.</li>
+            <li><strong>Replay (2):</strong> swaps valid proofs between 2 distinct DOOM frames.</li>
+            <li><strong>Wrong ELF (1)</strong> &amp; <strong>Forge Prove (3):</strong> verifies against the wrong guest binary and forces a fresh prover to reject 3 cheated statements.</li>
+          </ul>
+          <button id="btn-faq-open-vlab" class="faq-jump" type="button">Open Validity Lab →</button>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>How does the verifier catch a modified binary without trusting the player?</summary>
+        <div class="faq-body">
+          <p>The verifier is initialized with the <strong>official trusted guest ELF</strong> (<code>program</code>) and binds every executed instruction in two layers inside <code>verify_vm_bitz</code>:</p>
+          <ul>
+            <li><strong>Header check:</strong> <code>stmt.program_digest</code> must match the exact 32-byte digest of the trusted binary — declaring a modified ELF fails immediately with <code>program digest mismatch</code>.</li>
+            <li><strong>ROM offline memory checking (<code>gp_proof</code>):</strong> The verifier computes <code>Init_ROM</code> and <code>Final_ROM</code> fingerprints from its own <code>program.instrs</code>. Even if a cheater lies about <code>program_digest</code> and swaps <code>SUB ammo, 1</code> for <code>NOP</code>, either the R1CS zerocheck or the <code>GF(2^128)</code> ROM grand-product fails.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Why is this Post-Quantum — did you invent post-quantum pairings?</summary>
+        <div class="faq-body">
+          <p><strong>No — we eliminate pairings completely.</strong> Bilinear pairings over elliptic curves (BN254, BLS12-381) are broken by Shor's algorithm, and there is no drop-in post-quantum pairing.</p>
+          <p>Our stack uses <strong>zero elliptic curves, zero pairings, and zero trusted setup</strong> — strictly hash functions (<code>BLAKE3</code> / <code>SHA-256</code>) and binary extension fields (<code>GF(2^32)</code> / <code>GF(2^128)</code>). That directly targets the open gap left by pairing-based cryptography in post-quantum roadmaps like BNB Chain's <strong>BEP-713 Phase 3</strong>.</p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Is this Zero-Knowledge (private) or Public-Validity?</summary>
+        <div class="faq-body">
+          <p><strong>Honest distinction:</strong> real-time browser DOOM runs <code>prove_vm_bitz</code>, which is <strong>public-validity</strong> (optimized for maximum FPS without blinding overhead — it rejects <code>advice_words != 0</code>).</p>
+          <p>For hidden-witness <strong>Post-Quantum Privacy</strong> (private inputs, shielded notes, confidential gameplay/wagers), the same <code>ligerito</code> repository ships <strong>HVZK (<code>ZkLayout</code> row+column blinding with zero extra proof bytes + explicit simulator)</strong>, <strong><code>prove_vm</code> private advice RAM</strong>, and <strong>Lean-4-verified <code>VEIL-ZK</code></strong> (<code>ligerito-veil</code> + <code>ligerito-wots</code>).</p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Can a smart contract (e.g. BSC / opBNB) verify these proofs on-chain?</summary>
+        <div class="faq-body">
+          <p><strong>Not in raw Solidity</strong> — a single batch proof is ~485–966 KB (above the 128 KB mempool cap), and EVM lacks native <code>BLAKE3</code> and <code>CLMUL</code> opcodes (hundreds of millions of gas).</p>
+          <p>That is the exact reason BNB Chain shipped native post-quantum signature precompiles in <strong>BEP-736</strong> (<code>0x71</code> ML-DSA-65 @ 9k gas, <code>0x72</code> SLH-DSA @ 30k gas). Because native Rust <code>verify_vm_bitz</code> finishes in <strong>~13–21 ms on CPU</strong>, exposing it as a native precompile (e.g. <code>0x73</code> on a BSC-compatible devnet) enables single-block post-quantum zkVM verification — or pairing BSC with BNB Greenfield + optimistic fraud proofs on stock chains.</p>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>Why is WebGPU faster on 20–35 frames, and what are Free-run / Lockstep / Raw?</summary>
+        <div class="faq-body">
+          <p>Each proof has fixed WebGPU dispatch and readback overhead, so tiny 1–4 frame batches under-utilize the GPU. At <strong>19–35 frames (4K–8K cycles)</strong>, parallel WGSL shaders (RS encode, Merkle commit, fused sumcheck, and GPU GKR) saturate the GPU and outpace CPU SIMD.</p>
+          <ul>
+            <li><strong>Free-run:</strong> plays DOOM smoothly at 35 FPS while proving batches asynchronously.</li>
+            <li><strong>Lockstep:</strong> advances gameplay strictly from verified proof credits.</li>
+            <li><strong>Raw:</strong> runs a synchronous <code>frames → prove → verify → repeat</code> loop with zero preview smoothing.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="faq-item">
+        <summary>What do Rel128, Rel100, 1/2, 1/8, and the Gas Meter mean?</summary>
+        <div class="faq-body">
+          <p><code>Rel128</code> enforces ≥128-bit query soundness (with 12-bit Fiat-Shamir grinding) and ≥108-bit proximity gap. <code>Rel100</code> relaxes queries to ≥100 bits for smaller proofs and faster verification. Lower code rates (<code>1/4</code>, <code>1/8</code>) shrink proof size at the cost of extra FFT encoding work.</p>
+          <p>The <strong>Gas tab</strong> tracks deterministic RV32IM weighted gas enforced inside the circuit: <code>ALU 1</code>, <code>Branch 2</code>, <code>RAM 3</code>, <code>M-ext 3</code>. Hit a budget cap (10M / 6M / 4M) to trigger a provable <code>OutOfGas</code> trap.</p>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -3906,6 +4105,14 @@ if (headerValidityPill) {
     if (card && window.innerWidth < 1024) {
       card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  };
+}
+const btnFaqOpenVlab = document.getElementById("btn-faq-open-vlab");
+if (btnFaqOpenVlab) {
+  btnFaqOpenVlab.onclick = () => {
+    setSideTab("validity");
+    const card = document.getElementById("inspector-card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 }
 
