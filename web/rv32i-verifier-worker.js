@@ -68,6 +68,26 @@ self.onmessage = async (e) => {
       return;
     }
 
+    if (msg.type === "faulty_audit") {
+      if (!initialized || !available || !verifier) {
+        throw new Error("verifier worker unavailable");
+      }
+      if (typeof verifier.run_faulty_frame_audit !== "function") {
+        throw new Error("run_faulty_frame_audit unavailable in this WASM build");
+      }
+      const bytes = msg.payload instanceof Uint8Array
+        ? msg.payload
+        : new Uint8Array(msg.payload);
+      const jsonStr = verifier.run_faulty_frame_audit(bytes);
+      const report = JSON.parse(jsonStr);
+      self.postMessage({
+        type: "faulty_audit_result",
+        reqId: msg.reqId,
+        report,
+      });
+      return;
+    }
+
     if (msg.type === "verify") {
       if (!initialized || !available || !verifier) {
         throw new Error("verifier worker unavailable");

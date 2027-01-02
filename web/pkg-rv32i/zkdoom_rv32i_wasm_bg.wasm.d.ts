@@ -118,6 +118,7 @@ export const ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, numbe
 export const ligeritovmlogicprover_webgpu_adapter_name: (a: number) => [number, number];
 export const ligeritovmlogicprover_webgpu_error: (a: number) => [number, number];
 export const ligeritovmlogicverifier_new: (a: number, b: number) => [number, number, number];
+export const ligeritovmlogicverifier_run_faulty_frame_audit: (a: number, b: number, c: number) => [number, number, number, number];
 export const ligeritovmlogicverifier_verify_payload: (a: number, b: number, c: number) => [number, number, number];
 export const prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];

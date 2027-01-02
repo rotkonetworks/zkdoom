@@ -275,6 +275,39 @@
     font-size: 11.5px;
     text-align: center;
   }
+  #btn-faulty-test {
+    flex: 0 0 auto;
+    padding: 7px 9px;
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+  #faulty-audit-box {
+    display: none;
+    margin: -4px 0 10px 0;
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.35;
+    border: 1px solid var(--border);
+    background: var(--bg2);
+    color: var(--muted);
+    word-break: break-word;
+  }
+  #faulty-audit-box.ok {
+    display: block;
+    border-color: rgba(63, 214, 138, 0.45);
+    color: var(--green);
+  }
+  #faulty-audit-box.fail {
+    display: block;
+    border-color: rgba(255, 92, 92, 0.55);
+    color: #ff7a7a;
+  }
+  #faulty-audit-box.busy {
+    display: block;
+    color: var(--fg);
+  }
   .batch-inline {
     display: inline-flex;
     align-items: center;
@@ -1178,7 +1211,9 @@
 
         <div class="prover-main-row">
           <button id="btn-prover-toggle" class="active-green" type="button">Pause Prover</button>
+          <button id="btn-faulty-test" type="button" title="Tamper the latest honest proof 6 ways (state_hash, ammo/RAM, keymask, gas, OOG, bit-flip) and verify the WASM verifier rejects all 6">Test faulty</button>
         </div>
+        <div id="faulty-audit-box" aria-live="polite"></div>
 
         <div class="ctrl-grid-row" style="margin-bottom:8px; flex-wrap:nowrap;">
           <span class="ctrl-label" style="white-space:nowrap;">Frames / proof</span>
@@ -1387,6 +1422,8 @@ const cmpCpuSub = document.getElementById("cmp-cpu-sub");
 const cmpVerdict = document.getElementById("cmp-verdict");
 const cmpGpuAdapter = document.getElementById("cmp-gpu-adapter");
 const btnProverToggle = document.getElementById("btn-prover-toggle");
+const btnFaultyTest = document.getElementById("btn-faulty-test");
+const faultyAuditBox = document.getElementById("faulty-audit-box");
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -1475,6 +1512,8 @@ let verifierAvailable = false;
 let verifierBooting = false;
 let nextVerifyReqId = 1;
 const pendingVerifyReqs = new Map();
+let lastVerifiedPayload = null;
+let faultyAuditRunning = false;
 let pendingVerifies = 0;
 let verifiedProofs = 0;
 let verifyFailures = 0;
@@ -2190,6 +2229,14 @@ function spawnVerifierWorker(elfBytes) {
         }
         return;
       }
+      if (msg.type === "faulty_audit_result") {
+        const p = pendingVerifyReqs.get(msg.reqId);
+        if (p) {
+          pendingVerifyReqs.delete(msg.reqId);
+          p.resolve(msg.report);
+        }
+        return;
+      }
       if (msg.type === "error") {
         if (msg.reqId != null && pendingVerifyReqs.has(msg.reqId)) {
           const p = pendingVerifyReqs.get(msg.reqId);
@@ -2284,6 +2331,8 @@ function dispatchAsyncVerify(res) {
   const backend = res.backend || proverBackend;
   const experimental = Boolean(res.experimental);
   const rawPayload = res.payload;
+  // Save a detached copy for the live faulty-frame soundness audit before transferring the buffer.
+  const payloadCopyForAudit = rawPayload.slice();
   const payload = (rawPayload.byteOffset === 0 && rawPayload.byteLength === rawPayload.buffer.byteLength)
     ? rawPayload
     : rawPayload.slice();
@@ -2316,6 +2365,7 @@ function dispatchAsyncVerify(res) {
     const ok = Boolean(v.ok) && !hashMismatch;
 
     if (ok) {
+      lastVerifiedPayload = payloadCopyForAudit;
       verifiedProofs++;
       proofsOk++;
       ticsOk += tics;
@@ -3168,8 +3218,70 @@ async function main() {
   btnProveOff.onclick = () => setContinuousMode(null);
   btnCont100.onclick = () => setContinuousMode("100");
   btnCont128.onclick = () => setContinuousMode("128");
+async function runFaultyFrameAuditUi() {
+  if (faultyAuditRunning) return null;
+  faultyAuditRunning = true;
+  if (btnFaultyTest) btnFaultyTest.disabled = true;
+  if (faultyAuditBox) {
+    faultyAuditBox.className = "busy";
+    faultyAuditBox.textContent = "Waiting for an honest proof to tamper & audit…";
+  }
+  try {
+    const deadline = Date.now() + 25000;
+    while (!lastVerifiedPayload && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!lastVerifiedPayload) {
+      throw new Error("no verified proof payload available yet (enable Async verify & let 1 proof finish)");
+    }
+    if (!verifierWorker || !verifierAvailable) {
+      throw new Error("verifier worker unavailable");
+    }
+    if (faultyAuditBox) {
+      faultyAuditBox.textContent = "Testing 6 forged/corrupted frames against WASM verifier…";
+    }
+    const payload = lastVerifiedPayload.slice();
+    const reqId = nextVerifyReqId++;
+    const gen = verifierPoolGen;
+    const report = await new Promise((resolve, reject) => {
+      pendingVerifyReqs.set(reqId, { resolve, reject });
+      if (!verifierWorker || !verifierAvailable || gen !== verifierPoolGen) {
+        pendingVerifyReqs.delete(reqId);
+        reject(new Error("verifier worker unavailable"));
+        return;
+      }
+      verifierWorker.postMessage({ type: "faulty_audit", reqId, payload }, [payload.buffer]);
+    });
+    const ok = Boolean(report && report.honest_ok && report.rejected === report.total && report.total > 0);
+    if (faultyAuditBox) {
+      faultyAuditBox.className = ok ? "ok" : "fail";
+      const labels = (report.cases || [])
+        .map((c) => `${c.rejected ? "✓" : "✗"}${c.attack.replace("forged_", "").replace("corrupted_", "")}`)
+        .join(" ");
+      faultyAuditBox.textContent = ok
+        ? `✓ ${report.rejected}/${report.total} faulty frames REJECTED (${Number(report.elapsed_ms || 0).toFixed(0)}ms) · ${labels}`
+        : `✗ SOUNDNESS FAILURE: ${report.rejected}/${report.total} rejected (honest=${report.honest_ok}) · ${labels}`;
+    }
+    return report;
+  } catch (err) {
+    if (faultyAuditBox) {
+      faultyAuditBox.className = "fail";
+      faultyAuditBox.textContent = `Faulty test error: ${String(err.message || err)}`;
+    }
+    return { error: String(err.message || err) };
+  } finally {
+    faultyAuditRunning = false;
+    if (btnFaultyTest) btnFaultyTest.disabled = false;
+  }
+}
+
+window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
+
   if (btnProverToggle) {
     btnProverToggle.onclick = () => setContinuousMode(continuousMode === null ? "128" : null);
+  }
+  if (btnFaultyTest) {
+    btnFaultyTest.onclick = () => { runFaultyFrameAuditUi(); };
   }
   btnProveOnce.onclick = () => kickProof(false, false);
   if (btnSyncFree) {

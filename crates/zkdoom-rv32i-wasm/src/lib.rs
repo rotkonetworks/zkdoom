@@ -15,6 +15,8 @@ use ligerito_vm::{
 use ligerito_vm::verify_vm_bitz;
 #[cfg(feature = "webgpu")]
 use ligerito_vm::{prove_vm_bitz_with_rate_webgpu_async, WebGpuBitzPcs};
+#[cfg(feature = "webgpu-native")]
+use ligerito_vm::{prove_vm_bitz_with_rate_webgpu, WebGpuBitzPcs as NativeWebGpuBitzPcs};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -396,6 +398,174 @@ fn policy_from_tag(tag: u8) -> Result<AdmissionPolicy, String> {
     }
 }
 
+const FAULTY_ATTACKS: [&str; 6] = [
+    "forged_state_hash",
+    "forged_ammo_ram",
+    "forged_input_keymask",
+    "forged_gas",
+    "forged_oog",
+    "corrupted_proof_byte",
+];
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn tamper_statement(stmt: &mut Statement, attack: &str) -> Result<(), String> {
+    const AMMO_ADDR: u32 = 0x0010_0204 + 20;
+    match attack {
+        "forged_state_hash" => {
+            stmt.expected_final_regs[10] ^= 1;
+        }
+        "forged_ammo_ram" => {
+            if let Some((_, val)) = stmt
+                .expected_public_final_ram
+                .iter_mut()
+                .find(|(a, _)| *a == AMMO_ADDR)
+            {
+                *val = val.wrapping_add(99);
+            } else if let Some((_, val)) = stmt.expected_public_final_ram.first_mut() {
+                *val ^= 0x100;
+            } else {
+                stmt.expected_final_regs[11] = stmt.expected_final_regs[11].wrapping_add(99);
+            }
+        }
+        "forged_input_keymask" => {
+            stmt.initial_regs[10] ^= 1;
+        }
+        "forged_gas" => {
+            stmt.expected_gas_used = if stmt.expected_gas_used > 0 {
+                stmt.expected_gas_used - 1
+            } else {
+                1
+            };
+        }
+        "forged_oog" => {
+            stmt.expected_out_of_gas = !stmt.expected_out_of_gas;
+        }
+        other => return Err(format!("unknown statement attack: {other}")),
+    }
+    Ok(())
+}
+
+/// Mutate a serialized [`ProofPayload`] so postcard still decodes a structurally valid
+/// payload that MUST fail cryptographic verification in `verify_vm_bitz`.
+pub fn tamper_payload(payload: &[u8], attack: &str) -> Result<Vec<u8>, String> {
+    let mut decoded: ProofPayload =
+        postcard::from_bytes(payload).map_err(|e| format!("decode proof payload: {e}"))?;
+    match attack {
+        "corrupted_proof_byte" => {
+            if let Some(claim) = decoded.proof.if_col_claims.first_mut() {
+                *claim ^= 1;
+            } else if let Some(root) = decoded
+                .proof
+                .cm2_proof
+                .proof
+                .initial_ligero_cm
+                .root
+                .root
+                .as_mut()
+            {
+                root[0] ^= 1;
+            } else {
+                decoded.proof.final_pc ^= 1;
+            }
+        }
+        other => tamper_statement(&mut decoded.stmt, other)?,
+    }
+    postcard::to_allocvec(&decoded).map_err(|e| format!("encode tampered payload: {e}"))
+}
+
+/// Replace the proof inside `stmt_from` with the proof from `proof_from` to test
+/// cross-batch / frame-replay substitution rejection.
+pub fn swap_payload_proof(stmt_from: &[u8], proof_from: &[u8]) -> Result<Vec<u8>, String> {
+    let mut target: ProofPayload =
+        postcard::from_bytes(stmt_from).map_err(|e| format!("decode stmt payload: {e}"))?;
+    let donor: ProofPayload =
+        postcard::from_bytes(proof_from).map_err(|e| format!("decode proof payload: {e}"))?;
+    target.proof = donor.proof;
+    postcard::to_allocvec(&target).map_err(|e| format!("encode swapped payload: {e}"))
+}
+
+/// Flip a single bit inside one of 8 spread-out cryptographic fields of the proof
+/// while keeping the postcard wire format completely valid.
+pub fn flip_proof_field_bit(payload: &[u8], slot: usize) -> Result<Vec<u8>, String> {
+    let mut decoded: ProofPayload =
+        postcard::from_bytes(payload).map_err(|e| format!("decode proof payload: {e}"))?;
+    match slot % 8 {
+        0 => {
+            if let Some(c) = decoded.proof.if_col_claims.first_mut() {
+                *c ^= 1u128 << 7;
+            } else {
+                decoded.proof.final_pc ^= 1;
+            }
+        }
+        1 => {
+            if let Some(root) = decoded
+                .proof
+                .cm2_proof
+                .proof
+                .initial_ligero_cm
+                .root
+                .root
+                .as_mut()
+            {
+                root[15] ^= 0x04;
+            }
+        }
+        2 => {
+            if let Some(root) = decoded
+                .proof
+                .cm1_proof
+                .pcs
+                .proof
+                .initial_ligero_cm
+                .root
+                .root
+                .as_mut()
+            {
+                root[0] ^= 0x80;
+            }
+        }
+        3 => {
+            if let Some(g) = decoded.proof.sub_proofs[0].rounds.first_mut() {
+                g[0] ^= 1;
+            }
+        }
+        4 => {
+            if let Some(g) = decoded.proof.sub_proofs[1].rounds.last_mut() {
+                g[1] ^= 1;
+            }
+        }
+        5 => {
+            if let Some(g) = decoded.proof.bitwise_zc.rounds.first_mut() {
+                g[0] ^= 1;
+            }
+        }
+        6 => {
+            if let Some(g) = decoded.proof.gp_proof.rounds.first_mut() {
+                g[0] ^= 1;
+            }
+        }
+        _ => {
+            decoded.proof.final_pc ^= 4;
+        }
+    }
+    postcard::to_allocvec(&decoded).map_err(|e| format!("encode bit-flipped payload: {e}"))
+}
+
 #[cfg(target_arch = "wasm32")]
 fn stats_and_payload_to_js(stats: &LogicProofStats, payload: &[u8]) -> Result<JsValue, JsValue> {
     let obj = js_sys::Object::new();
@@ -457,6 +627,39 @@ impl LigeritoVmLogicVerifier {
             verify_ms,
             state_hash: decoded.stmt.expected_final_regs[10],
         })
+    }
+
+    /// Run a live adversarial faulty-frame soundness audit on an honest serialized payload.
+    /// Confirms the honest payload verifies, then tampers 6 independent fields and confirms
+    /// every forged frame is cryptographically rejected (`verify_vm_bitz:`).
+    pub fn run_faulty_frame_audit(&self, honest_payload: &[u8]) -> Result<String, String> {
+        let t0 = now_ms();
+        let honest_ok = self.verify_payload(honest_payload).map(|r| r.ok)?;
+        let mut rejected = 0usize;
+        let mut cases_json = Vec::with_capacity(FAULTY_ATTACKS.len());
+        for attack in FAULTY_ATTACKS {
+            let bad = tamper_payload(honest_payload, attack)?;
+            let (is_rejected, err_msg) = match self.verify_payload(&bad) {
+                Ok(_) => (false, "UNEXPECTEDLY ACCEPTED".to_string()),
+                Err(e) => {
+                    let crypto_reject = e.starts_with("verify_vm_bitz:");
+                    if crypto_reject {
+                        rejected += 1;
+                    }
+                    (crypto_reject, e)
+                }
+            };
+            cases_json.push(format!(
+                r#"{{"attack":"{attack}","rejected":{is_rejected},"error":"{}"}}"#,
+                json_escape(&err_msg)
+            ));
+        }
+        let elapsed_ms = now_ms() - t0;
+        Ok(format!(
+            r#"{{"honest_ok":{honest_ok},"rejected":{rejected},"total":{},"elapsed_ms":{elapsed_ms:.2},"cases":[{}]}}"#,
+            FAULTY_ATTACKS.len(),
+            cases_json.join(",")
+        ))
     }
 }
 
@@ -962,6 +1165,54 @@ impl LigeritoVmLogicProver {
         .map_err(|e: VmError| format!("prove_vm_bitz_with_rate: {e}"))?;
         let prove_ms = now_ms() - t0;
         self.finish_prove_only_batch(prep, proof, prove_ms)
+    }
+
+    /// Native-only WebGPU prove-only helper for integration testing.
+    #[cfg(feature = "webgpu-native")]
+    pub fn step_and_prove_only_batch_webgpu_native(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<(LogicProofStats, Vec<u8>), String> {
+        let gpu_pcs = NativeWebGpuBitzPcs::new().map_err(|e| format!("NativeWebGpuBitzPcs::new: {e}"))?;
+        gpu_pcs.set_fast_gpu_gkr(self.fast_gpu_gkr);
+        let prep = self.prepare_prove_batch(input_mask, num_tics, experimental, log_inv_rate)?;
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate_webgpu(
+            &gpu_pcs,
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        )
+        .map_err(|e: VmError| format!("prove_vm_bitz_with_rate_webgpu: {e}"))?;
+        let prove_ms = now_ms() - t0;
+        self.finish_prove_only_batch(prep, proof, prove_ms)
+    }
+
+    /// Attempt to prove a statement whose expected output/gas/RAM has been forged.
+    /// A sound prover MUST refuse to produce a proof for an unsatisfiable statement.
+    pub fn try_prove_forged_frame(
+        &self,
+        input_mask: u32,
+        num_tics: u32,
+        attack: &str,
+    ) -> Result<(), String> {
+        let mut prep = self.prepare_prove_batch(input_mask, num_tics, false, 1)?;
+        tamper_statement(&mut prep.stmt, attack)?;
+        match prove_vm_bitz_with_rate(
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        ) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(format!("prove refused forged frame ({attack}): {e}")),
+        }
     }
 
     pub fn step_and_prove_batch_inner(
