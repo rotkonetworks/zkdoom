@@ -1459,7 +1459,7 @@ const mGpc = document.getElementById("m-gpc");
 const mFps = document.getElementById("m-fps");
 
 const canvas = document.getElementById("screen");
-const ctx = canvas.getContext("2d");
+const ctx = canvas.getContext("2d", { alpha: false }) || canvas.getContext("2d");
 const imgData = ctx.createImageData(320, 200);
 
 const sparkCanvas = document.getElementById("gas-sparkline");
@@ -1512,8 +1512,27 @@ let verifierAvailable = false;
 let verifierBooting = false;
 let nextVerifyReqId = 1;
 const pendingVerifyReqs = new Map();
+const directVerifyMeta = new Map();
+const earlyVerifiedResults = new Map();
 let lastVerifiedPayload = null;
+let hasVerifiedAuditPayload = false;
 let faultyAuditRunning = false;
+let pipelineActiveOnMain = false;
+let channelLinkedPair = null;
+
+// Zero-delay macrotask scheduler (avoids 4ms nested setTimeout clamp in uncapped loops).
+const mainYieldChannel = new MessageChannel();
+const mainYieldQueue = [];
+mainYieldChannel.port1.onmessage = () => {
+  const fns = mainYieldQueue.splice(0, mainYieldQueue.length);
+  for (const fn of fns) fn();
+};
+function yieldImmediate(fn) {
+  mainYieldQueue.push(fn);
+  if (mainYieldQueue.length === 1) {
+    mainYieldChannel.port2.postMessage(null);
+  }
+}
 let pendingVerifies = 0;
 let verifiedProofs = 0;
 let verifyFailures = 0;
@@ -1557,14 +1576,22 @@ let uncapped = false;
 window.addEventListener("keydown", (e) => {
   const bit = KEY_BITS[e.code];
   if (bit) {
+    const prev = heldMask;
     heldMask |= bit;
+    if (heldMask !== prev && pipelineActiveOnMain && proverWorker && workerReady && !useMainThreadFallback) {
+      proverWorker.postMessage({ type: "pipeline_update", inputMask: heldMask || 1 });
+    }
     e.preventDefault();
   }
 });
 window.addEventListener("keyup", (e) => {
   const bit = KEY_BITS[e.code];
   if (bit) {
+    const prev = heldMask;
     heldMask &= ~bit;
+    if (heldMask !== prev && pipelineActiveOnMain && proverWorker && workerReady && !useMainThreadFallback) {
+      proverWorker.postMessage({ type: "pipeline_update", inputMask: heldMask || 1 });
+    }
     e.preventDefault();
   }
 });
@@ -1677,6 +1704,15 @@ function updateGasHud(stats, wallMs) {
 
 function blit(vm) {
   const rgba = vm.rgba_bytes();
+  if (
+    rgba instanceof Uint8Array &&
+    rgba.byteLength === 320 * 200 * 4 &&
+    rgba.buffer instanceof ArrayBuffer
+  ) {
+    const clamped = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+    ctx.putImageData(new ImageData(clamped, 320, 200), 0, 0);
+    return;
+  }
   imgData.data.set(rgba);
   ctx.putImageData(imgData, 0, 0);
 }
@@ -2162,7 +2198,87 @@ function rejectPending(reason) {
 function rejectPendingVerifies(reason) {
   for (const [, p] of pendingVerifyReqs) p.reject(new Error(reason));
   pendingVerifyReqs.clear();
+  directVerifyMeta.clear();
+  earlyVerifiedResults.clear();
+  hasVerifiedAuditPayload = false;
+  lastVerifiedPayload = null;
+  channelLinkedPair = null;
   pendingVerifies = 0;
+  if (proverWorker && !useMainThreadFallback) {
+    try { proverWorker.postMessage({ type: "detach_verifier_port" }); } catch (_) {}
+  }
+}
+
+function connectProverVerifierChannel() {
+  if (
+    useMainThreadFallback ||
+    !proverWorker ||
+    !workerReady ||
+    !verifierWorker ||
+    !verifierAvailable ||
+    !proverHasAsyncVerify
+  ) {
+    return false;
+  }
+  if (
+    channelLinkedPair &&
+    channelLinkedPair[0] === poolGen &&
+    channelLinkedPair[1] === verifierPoolGen
+  ) {
+    return true;
+  }
+  const ch = new MessageChannel();
+  proverWorker.postMessage(
+    { type: "attach_verifier_port", port: ch.port1, gen: verifierPoolGen },
+    [ch.port1],
+  );
+  verifierWorker.postMessage(
+    { type: "attach_prover_port", port: ch.port2, gen: verifierPoolGen },
+    [ch.port2],
+  );
+  channelLinkedPair = [poolGen, verifierPoolGen];
+  return true;
+}
+
+function canUseWorkerPipeline() {
+  return Boolean(!useMainThreadFallback && proverWorker && workerReady && !workerBooting);
+}
+
+function syncPipelineConfig() {
+  if (!pipelineActiveOnMain || !canUseWorkerPipeline()) return;
+  if (isAsyncVerifyActive()) connectProverVerifierChannel();
+  proverWorker.postMessage({
+    type: "pipeline_update",
+    inputMask: heldMask || 1,
+    numTics: batchTics,
+    experimental: continuousMode === "100",
+    logInvRate,
+    asyncVerify: isAsyncVerifyActive(),
+  });
+}
+
+function startProverPipeline() {
+  if (playbackMode === "raw" || continuousMode === null || comparingAB) return false;
+  if (!canUseWorkerPipeline()) return false;
+  if (isAsyncVerifyActive()) connectProverVerifierChannel();
+  pipelineActiveOnMain = true;
+  proverWorker.postMessage({
+    type: "pipeline_start",
+    inputMask: heldMask || 1,
+    numTics: batchTics,
+    experimental: continuousMode === "100",
+    logInvRate,
+    asyncVerify: isAsyncVerifyActive(),
+  });
+  return true;
+}
+
+function stopProverPipeline() {
+  const wasActive = pipelineActiveOnMain;
+  pipelineActiveOnMain = false;
+  if (wasActive && proverWorker && !useMainThreadFallback) {
+    try { proverWorker.postMessage({ type: "pipeline_stop" }); } catch (_) {}
+  }
 }
 
 function spawnVerifierWorker(elfBytes) {
@@ -2213,6 +2329,10 @@ function spawnVerifierWorker(elfBytes) {
         verifierReady = true;
         verifierBooting = false;
         verifierAvailable = Boolean(msg.available);
+        if (verifierAvailable) {
+          connectProverVerifierChannel();
+          syncPipelineConfig();
+        }
         updateBoostsUi();
         if (!settled) { settled = true; resolve(verifierAvailable); }
         return;
@@ -2222,10 +2342,21 @@ function spawnVerifierWorker(elfBytes) {
         return;
       }
       if (msg.type === "verified") {
+        if (msg.hasAuditPayload) hasVerifiedAuditPayload = true;
         const p = pendingVerifyReqs.get(msg.reqId);
         if (p) {
           pendingVerifyReqs.delete(msg.reqId);
           p.resolve(msg);
+          return;
+        }
+        if (msg.reqId != null && directVerifyMeta.has(msg.reqId)) {
+          const meta = directVerifyMeta.get(msg.reqId);
+          directVerifyMeta.delete(msg.reqId);
+          handleAsyncVerifyResult(meta, msg);
+          return;
+        }
+        if (msg.direct && msg.reqId != null && (msg.gen == null || msg.gen === verifierPoolGen)) {
+          earlyVerifiedResults.set(msg.reqId, { isError: false, msg });
         }
         return;
       }
@@ -2242,6 +2373,12 @@ function spawnVerifierWorker(elfBytes) {
           const p = pendingVerifyReqs.get(msg.reqId);
           pendingVerifyReqs.delete(msg.reqId);
           p.reject(new Error(msg.error));
+        } else if (msg.reqId != null && directVerifyMeta.has(msg.reqId)) {
+          const meta = directVerifyMeta.get(msg.reqId);
+          directVerifyMeta.delete(msg.reqId);
+          handleAsyncVerifyError(meta, new Error(msg.error));
+        } else if (msg.direct && msg.reqId != null && (msg.gen == null || msg.gen === verifierPoolGen)) {
+          earlyVerifiedResults.set(msg.reqId, { isError: true, error: new Error(msg.error) });
         } else {
           clearBootTimer();
           verifierBooting = false;
@@ -2265,14 +2402,18 @@ function spawnVerifierWorker(elfBytes) {
     };
 
     const verThreads = self.crossOriginIsolated ? Math.min(4, hwThreads) : 1;
-    w.postMessage({
-      type: "init",
-      wasmJsUrl: WASM_JS_URL,
-      wasmModule: compiledWasmModule || null,
-      logicElfBytes: elfBytes.slice(),
-      threads: verThreads,
-      isolated: Boolean(self.crossOriginIsolated),
-    });
+    const elfCopy = elfBytes.slice();
+    w.postMessage(
+      {
+        type: "init",
+        wasmJsUrl: WASM_JS_URL,
+        wasmModule: compiledWasmModule || null,
+        logicElfBytes: elfCopy,
+        threads: verThreads,
+        isolated: Boolean(self.crossOriginIsolated),
+      },
+      [elfCopy.buffer],
+    );
   });
 }
 
@@ -2324,6 +2465,92 @@ function recordProvedOnlyStats(s, experimental, totalWallMs, backend) {
   updateHeroLatencyAsyncText();
 }
 
+function handleAsyncVerifyResult(meta, v) {
+  if (meta.gen !== verifierPoolGen) return;
+  const { s, tics, rateDenom, backend, experimental, totalWallMs, proofIdx } = meta;
+  pendingVerifies = Math.max(0, pendingVerifies - 1);
+  const vMs = Number.isFinite(v.verify_ms) ? v.verify_ms : 0;
+  lastAsyncVerifyMs = vMs;
+  lastAsyncVerifyPerFrameMs = vMs / Math.max(tics, 1);
+  lastVerifyMs = vMs;
+  const hashMismatch = v.state_hash != null && s.state_hash != null && v.state_hash !== 0 && (v.state_hash >>> 0) !== (s.state_hash >>> 0);
+  const ok = Boolean(v.ok) && !hashMismatch;
+
+  if (ok) {
+    if (v.hasAuditPayload !== false) hasVerifiedAuditPayload = true;
+    verifiedProofs++;
+    proofsOk++;
+    ticsOk += tics;
+    verifiedCredits = Math.min(verifiedCredits + tics, batchTics * 2);
+    cmpStats[backend] = {
+      proveMs: s.prove_ms,
+      verifyMs: vMs,
+      wallMs: Math.max(totalWallMs || s.prove_ms, 0.1),
+      fps: (tics * 1000) / Math.max(totalWallMs || s.prove_ms, 0.1),
+      batch: tics,
+      rate: s.log_inv_rate || logInvRate,
+      threads: activeThreads,
+    };
+    proverBadge.textContent = `${backend} #${proofIdx} ok`;
+    proverBadge.className = "badge ok";
+  } else {
+    verifyFailures++;
+    const reason = hashMismatch ? "state hash mismatch" : "ok=false";
+    console.error(`[async-verify] PROOF #${proofIdx} FAILED (${reason})`, { proof: s, verify: v });
+    proverBadge.textContent = `VERIFY FAIL (${verifyFailures})`;
+    proverBadge.className = "badge oog";
+  }
+
+  pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${vMs.toFixed(0)}ms`;
+  pCount.textContent = `${proofsOk} proofs · ${ticsOk} frames` + (verifyFailures > 0 ? ` (${verifyFailures} fail)` : "");
+  updateHeroLatencyAsyncText();
+  const hashHex = "0x" + ((ok ? (v.state_hash || s.state_hash) : s.state_hash) >>> 0).toString(16).padStart(8, "0");
+  proofEl.innerHTML = ok
+    ? `<span class="ok">ok=true (async)</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used} · ver=${vMs.toFixed(0)}ms\n` +
+      `hash=${hashHex} · pos=(${s.px},${s.py}) ang=${s.angle} ammo=${s.ammo} kills=${s.kills}`
+    : `<span class="err">ASYNC VERIFY FAILED #${proofIdx} (${hashMismatch ? "hash mismatch" : "ok=false"})</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames · ver=${vMs.toFixed(0)}ms\n` +
+      `hash=${hashHex} · failures=${verifyFailures}`;
+  updatePoolUi();
+}
+
+function handleAsyncVerifyError(meta, err) {
+  if (meta.gen !== verifierPoolGen) return;
+  pendingVerifies = Math.max(0, pendingVerifies - 1);
+  if (String(err) !== "verifier worker restarted") {
+    verifyFailures++;
+    console.error("[async-verify] worker error:", err);
+    proverBadge.textContent = `VERIFY ERR (${verifyFailures})`;
+    proverBadge.className = "badge oog";
+    proofEl.innerHTML = `<span class="err">ASYNC VERIFY ERROR: ${String(err)}</span>`;
+    updateHeroLatencyAsyncText();
+  }
+  updatePoolUi();
+}
+
+function registerDirectAsyncVerify(res) {
+  const s = res.stats;
+  const tics = Math.max(1, s.tics_proved || batchTics || 1);
+  const rateDenom = 1 << (s.log_inv_rate || logInvRate || 1);
+  const backend = res.backend || proverBackend;
+  const experimental = Boolean(res.experimental);
+  const gen = res.verifyGen != null ? res.verifyGen : verifierPoolGen;
+  const proofIdx = proofsTotal + 1;
+
+  pendingVerifies++;
+  recordProvedOnlyStats(s, experimental, res.totalWallMs, backend);
+  updatePoolUi();
+
+  const meta = { s, tics, rateDenom, backend, experimental, totalWallMs: res.totalWallMs, proofIdx, gen };
+  const early = earlyVerifiedResults.get(res.verifyReqId);
+  if (early) {
+    earlyVerifiedResults.delete(res.verifyReqId);
+    if (early.isError) handleAsyncVerifyError(meta, early.error);
+    else handleAsyncVerifyResult(meta, early.msg);
+  } else {
+    directVerifyMeta.set(res.verifyReqId, meta);
+  }
+}
+
 function dispatchAsyncVerify(res) {
   const s = res.stats;
   const tics = Math.max(1, s.tics_proved || batchTics || 1);
@@ -2331,19 +2558,23 @@ function dispatchAsyncVerify(res) {
   const backend = res.backend || proverBackend;
   const experimental = Boolean(res.experimental);
   const rawPayload = res.payload;
-  // Save a detached copy for the live faulty-frame soundness audit before transferring the buffer.
-  const payloadCopyForAudit = rawPayload.slice();
-  const payload = (rawPayload.byteOffset === 0 && rawPayload.byteLength === rawPayload.buffer.byteLength)
+  // Transfer zero-copy to verifier worker (verifier retains lastVerifiedPayload in-worker for audits).
+  const payload = (
+    rawPayload.buffer instanceof ArrayBuffer &&
+    rawPayload.byteOffset === 0 &&
+    rawPayload.byteLength === rawPayload.buffer.byteLength
+  )
     ? rawPayload
     : rawPayload.slice();
-  const reqId = nextVerifyReqId++;
+  const reqId = `m:${nextVerifyReqId++}`;
   const gen = verifierPoolGen;
-  const proofIdx = proofsTotal;
+  const proofIdx = proofsTotal + 1;
 
   pendingVerifies++;
   recordProvedOnlyStats(s, experimental, res.totalWallMs, backend);
   updatePoolUi();
 
+  const meta = { s, tics, rateDenom, backend, experimental, totalWallMs: res.totalWallMs, proofIdx, gen };
   const p = new Promise((resolve, reject) => {
     pendingVerifyReqs.set(reqId, { resolve, reject });
     if (!verifierWorker || !verifierAvailable || gen !== verifierPoolGen) {
@@ -2351,67 +2582,13 @@ function dispatchAsyncVerify(res) {
       reject(new Error("verifier worker unavailable"));
       return;
     }
-    verifierWorker.postMessage({ type: "verify", reqId, payload }, [payload.buffer]);
+    verifierWorker.postMessage(
+      { type: "verify", reqId, expectedStateHash: s.state_hash >>> 0, payload },
+      [payload.buffer],
+    );
   });
 
-  p.then((v) => {
-    if (gen !== verifierPoolGen) return;
-    pendingVerifies = Math.max(0, pendingVerifies - 1);
-    const vMs = Number.isFinite(v.verify_ms) ? v.verify_ms : 0;
-    lastAsyncVerifyMs = vMs;
-    lastAsyncVerifyPerFrameMs = vMs / Math.max(tics, 1);
-    lastVerifyMs = vMs;
-    const hashMismatch = v.state_hash != null && s.state_hash != null && v.state_hash !== 0 && (v.state_hash >>> 0) !== (s.state_hash >>> 0);
-    const ok = Boolean(v.ok) && !hashMismatch;
-
-    if (ok) {
-      lastVerifiedPayload = payloadCopyForAudit;
-      verifiedProofs++;
-      proofsOk++;
-      ticsOk += tics;
-      verifiedCredits = Math.min(verifiedCredits + tics, batchTics * 2);
-      cmpStats[backend] = {
-        proveMs: s.prove_ms,
-        verifyMs: vMs,
-        wallMs: Math.max(res.totalWallMs || s.prove_ms, 0.1),
-        fps: (tics * 1000) / Math.max(res.totalWallMs || s.prove_ms, 0.1),
-        batch: tics,
-        rate: s.log_inv_rate || logInvRate,
-        threads: activeThreads,
-      };
-      proverBadge.textContent = `${backend} #${proofIdx} ok`;
-      proverBadge.className = "badge ok";
-    } else {
-      verifyFailures++;
-      const reason = hashMismatch ? "state hash mismatch" : "ok=false";
-      console.error(`[async-verify] PROOF #${proofIdx} FAILED (${reason})`, { proof: s, verify: v });
-      proverBadge.textContent = `VERIFY FAIL (${verifyFailures})`;
-      proverBadge.className = "badge oog";
-    }
-
-    pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${vMs.toFixed(0)}ms`;
-    pCount.textContent = `${proofsOk} proofs · ${ticsOk} frames` + (verifyFailures > 0 ? ` (${verifyFailures} fail)` : "");
-    updateHeroLatencyAsyncText();
-    const hashHex = "0x" + ((ok ? (v.state_hash || s.state_hash) : s.state_hash) >>> 0).toString(16).padStart(8, "0");
-    proofEl.innerHTML = ok
-      ? `<span class="ok">ok=true (async)</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used} · ver=${vMs.toFixed(0)}ms\n` +
-        `hash=${hashHex} · pos=(${s.px},${s.py}) ang=${s.angle} ammo=${s.ammo} kills=${s.kills}`
-      : `<span class="err">ASYNC VERIFY FAILED #${proofIdx} (${hashMismatch ? "hash mismatch" : "ok=false"})</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames · ver=${vMs.toFixed(0)}ms\n` +
-        `hash=${hashHex} · failures=${verifyFailures}`;
-    updatePoolUi();
-  }).catch((err) => {
-    if (gen !== verifierPoolGen) return;
-    pendingVerifies = Math.max(0, pendingVerifies - 1);
-    if (String(err) !== "verifier worker restarted") {
-      verifyFailures++;
-      console.error("[async-verify] worker error:", err);
-      proverBadge.textContent = `VERIFY ERR (${verifyFailures})`;
-      proverBadge.className = "badge oog";
-      proofEl.innerHTML = `<span class="err">ASYNC VERIFY ERROR: ${String(err)}</span>`;
-      updateHeroLatencyAsyncText();
-    }
-    updatePoolUi();
-  });
+  p.then((v) => handleAsyncVerifyResult(meta, v)).catch((err) => handleAsyncVerifyError(meta, err));
 }
 
 function setFastGpuGkr(enabled) {
@@ -2432,6 +2609,8 @@ function spawnProverWorker(threads) {
     proverWorker = null;
   }
   rejectPending("prover worker restarted");
+  pipelineActiveOnMain = false;
+  channelLinkedPair = null;
   provingInFlight = false;
   workerReady = false;
   workerBooting = true;
@@ -2485,6 +2664,9 @@ function spawnProverWorker(threads) {
         proverWebGpuError = msg.webgpuError || null;
         proverHasAsyncVerify = Boolean(msg.hasAsyncVerify);
         proverHasFastGpuGkr = Boolean(msg.hasFastGpuGkr);
+        if (verifierAvailable && proverHasAsyncVerify) {
+          connectProverVerifierChannel();
+        }
         proverBadge.textContent = `ready ${activeThreads} CPU ${proverBackend}`;
         proverBadge.className = "badge ok";
         if (proverBackend === "webgpu") {
@@ -2509,25 +2691,56 @@ function spawnProverWorker(threads) {
         proofEl.innerHTML = `<span class="warn">${msg.warning}</span>`;
         return;
       }
+      if (msg.type === "prove_started") {
+        provingInFlight = true;
+        provingStartedAt = performance.now();
+        proverBadge.textContent = `proving #${proofsTotal + 1}`;
+        proverBadge.className = "badge proving";
+        updatePoolUi();
+        return;
+      }
       if (msg.type === "proved") {
         if (msg.backend) {
           proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
         }
+        const res = {
+          stats: msg.stats,
+          experimental: msg.experimental,
+          totalWallMs: msg.stats.total_wall_ms,
+          backend: proverBackend,
+          asyncVerify: Boolean(msg.asyncVerify),
+          directVerify: Boolean(msg.directVerify),
+          verifyReqId: msg.verifyReqId || null,
+          verifyGen: msg.verifyGen,
+          payload: msg.payload || null,
+        };
+        if (msg.pipeline) {
+          provingInFlight = false;
+          if (res.directVerify && res.verifyReqId) {
+            registerDirectAsyncVerify(res);
+          } else if (res.asyncVerify && res.payload) {
+            dispatchAsyncVerify(res);
+          } else {
+            updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+          }
+          return;
+        }
         const p = pendingReqs.get(msg.reqId);
         if (p) {
           pendingReqs.delete(msg.reqId);
-          p.resolve({
-            stats: msg.stats,
-            experimental: msg.experimental,
-            totalWallMs: msg.stats.total_wall_ms,
-            backend: proverBackend,
-            asyncVerify: Boolean(msg.asyncVerify),
-            payload: msg.payload || null,
-          });
+          p.resolve(res);
         }
         return;
       }
       if (msg.type === "error") {
+        if (msg.pipeline) {
+          provingInFlight = false;
+          proverBadge.textContent = "error";
+          proverBadge.className = "badge oog";
+          proofEl.innerHTML = `<span class="err">${String(msg.error)}</span>`;
+          updatePoolUi();
+          return;
+        }
         if (msg.reqId != null && pendingReqs.has(msg.reqId)) {
           const p = pendingReqs.get(msg.reqId);
           pendingReqs.delete(msg.reqId);
@@ -2549,16 +2762,20 @@ function spawnProverWorker(threads) {
       if (!settled) { settled = true; reject(new Error(message)); }
     };
 
-    w.postMessage({
-      type: "init",
-      wasmJsUrl: WASM_JS_URL,
-      wasmModule: compiledWasmModule || null,
-      logicElfBytes: logicElfBytes.slice(),
-      threads,
-      isolated: Boolean(self.crossOriginIsolated),
-      disableWebGpu,
-      fastGpuGkr: fastGpuGkrEnabled,
-    });
+    const elfCopy = logicElfBytes.slice();
+    w.postMessage(
+      {
+        type: "init",
+        wasmJsUrl: WASM_JS_URL,
+        wasmModule: compiledWasmModule || null,
+        logicElfBytes: elfCopy,
+        threads,
+        isolated: Boolean(self.crossOriginIsolated),
+        disableWebGpu,
+        fastGpuGkr: fastGpuGkrEnabled,
+      },
+      [elfCopy.buffer],
+    );
   });
 }
 
@@ -3000,6 +3217,7 @@ async function main() {
   };
 
   const runRawCycle = async () => {
+    stopProverPipeline();
     if (rawLoopActive) return;
     rawLoopActive = true;
     try {
@@ -3021,7 +3239,7 @@ async function main() {
             const waitMs = Math.max(0, (1000 / 35) - dt);
             await new Promise((r) => setTimeout(r, waitMs));
           } else if (i + 1 < nFrames) {
-            await new Promise((r) => setTimeout(r, 0));
+            await new Promise((r) => yieldImmediate(r));
           }
         }
         if (playbackMode !== "raw" || continuousMode === null || gen !== poolGen) continue;
@@ -3037,8 +3255,9 @@ async function main() {
           const res = await proveOneTic(heldMask || 1, exp, nFrames, curRate, true);
           if (gen !== poolGen) continue;
           provingInFlight = false;
-          if (res.asyncVerify && res.payload) {
-            dispatchAsyncVerify(res);
+          if ((res.directVerify && res.verifyReqId) || (res.asyncVerify && res.payload)) {
+            if (res.directVerify && res.verifyReqId) registerDirectAsyncVerify(res);
+            else dispatchAsyncVerify(res);
             const cycleMs = Math.max(performance.now() - tCycle0, 1);
             const rawFps = (nFrames * 1000) / cycleMs;
             if (heroGameFps) heroGameFps.textContent = rawFps.toFixed(rawFps >= 100 ? 0 : 1);
@@ -3085,6 +3304,10 @@ async function main() {
 
   const kickProof = async (experimental, fromContinuous) => {
     if (playbackMode === "raw" && fromContinuous) return;
+    if (fromContinuous && canUseWorkerPipeline()) {
+      startProverPipeline();
+      return;
+    }
     if (provingInFlight || !workerReady || workerBooting) return;
     const gen = poolGen;
     provingInFlight = true;
@@ -3098,7 +3321,9 @@ async function main() {
       const res = await proveOneTic(heldMask || 1, experimental, curBatch, curRate, true);
       if (gen !== poolGen) return;
       provingInFlight = false;
-      if (res.asyncVerify && res.payload) {
+      if (res.directVerify && res.verifyReqId) {
+        registerDirectAsyncVerify(res);
+      } else if (res.asyncVerify && res.payload) {
         dispatchAsyncVerify(res);
       } else {
         updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
@@ -3127,13 +3352,19 @@ async function main() {
     updatePoolUi();
     if (mode !== null) {
       if (playbackMode === "raw") {
+        stopProverPipeline();
         runRawCycle();
+      } else if (pipelineActiveOnMain && canUseWorkerPipeline()) {
+        syncPipelineConfig();
       } else {
         kickProof(mode === "100", true);
       }
-    } else if (!provingInFlight && workerReady) {
-      proverBadge.textContent = "paused";
-      proverBadge.className = "badge";
+    } else {
+      stopProverPipeline();
+      if (!provingInFlight && workerReady) {
+        proverBadge.textContent = "paused";
+        proverBadge.className = "badge";
+      }
     }
   };
 
@@ -3164,6 +3395,7 @@ async function main() {
     const prevMode = continuousMode;
     const prevDisable = disableWebGpu;
     continuousMode = null;
+    stopProverPipeline();
     if (btnCompare) { btnCompare.disabled = true; btnCompare.textContent = "Comparing…"; }
     clearCompareStats();
     let gpuWorked = false;
@@ -3228,10 +3460,10 @@ async function runFaultyFrameAuditUi() {
   }
   try {
     const deadline = Date.now() + 25000;
-    while (!lastVerifiedPayload && Date.now() < deadline) {
+    while (!hasVerifiedAuditPayload && !lastVerifiedPayload && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 200));
     }
-    if (!lastVerifiedPayload) {
+    if (!hasVerifiedAuditPayload && !lastVerifiedPayload) {
       throw new Error("no verified proof payload available yet (enable Async verify & let 1 proof finish)");
     }
     if (!verifierWorker || !verifierAvailable) {
@@ -3240,8 +3472,7 @@ async function runFaultyFrameAuditUi() {
     if (faultyAuditBox) {
       faultyAuditBox.textContent = "Testing 6 forged/corrupted frames against WASM verifier…";
     }
-    const payload = lastVerifiedPayload.slice();
-    const reqId = nextVerifyReqId++;
+    const reqId = `m:${nextVerifyReqId++}`;
     const gen = verifierPoolGen;
     const report = await new Promise((resolve, reject) => {
       pendingVerifyReqs.set(reqId, { resolve, reject });
@@ -3250,7 +3481,12 @@ async function runFaultyFrameAuditUi() {
         reject(new Error("verifier worker unavailable"));
         return;
       }
-      verifierWorker.postMessage({ type: "faulty_audit", reqId, payload }, [payload.buffer]);
+      if (hasVerifiedAuditPayload) {
+        verifierWorker.postMessage({ type: "faulty_audit", reqId });
+      } else {
+        const payload = lastVerifiedPayload.slice();
+        verifierWorker.postMessage({ type: "faulty_audit", reqId, payload }, [payload.buffer]);
+      }
     });
     const ok = Boolean(report && report.honest_ok && report.rejected === report.total && report.total > 0);
     if (faultyAuditBox) {
@@ -3288,7 +3524,7 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
     btnSyncFree.onclick = () => {
       playbackMode = "free";
       updatePoolUi();
-      if (continuousMode !== null && !provingInFlight) kickProof(continuousMode === "100", true);
+      if (continuousMode !== null && !pipelineActiveOnMain && !provingInFlight) kickProof(continuousMode === "100", true);
     };
   }
   if (btnSyncLock) {
@@ -3296,13 +3532,14 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
       playbackMode = "lockstep";
       if (continuousMode === null) continuousMode = "128";
       updatePoolUi();
-      if (!provingInFlight) kickProof(continuousMode === "100", true);
+      if (!pipelineActiveOnMain && !provingInFlight) kickProof(continuousMode === "100", true);
     };
   }
   if (btnSyncRaw) {
     btnSyncRaw.onclick = () => {
       playbackMode = "raw";
       if (continuousMode === null) continuousMode = "128";
+      stopProverPipeline();
       updatePoolUi();
       runRawCycle();
     };
@@ -3382,6 +3619,7 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
       if (asyncVerifyEnabled && !verifierReady && !verifierBooting && logicElfBytes) {
         spawnVerifierWorker(logicElfBytes).catch(() => {});
       }
+      syncPipelineConfig();
       updatePoolUi();
     };
   }
@@ -3412,6 +3650,7 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
     recentBatches.length = 0;
     verifiedCredits = Math.min(verifiedCredits, batchTics * 2);
     clearCompareStats();
+    syncPipelineConfig();
     updatePoolUi();
   };
 
@@ -3427,6 +3666,7 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
     }
     recentBatches.length = 0;
     clearCompareStats();
+    syncPipelineConfig();
     updatePoolUi();
   };
 
@@ -3467,8 +3707,12 @@ window.__runFaultyFrameAudit = runFaultyFrameAuditUi;
       return;
     }
     const dt = stepDoomOnce("");
-    const delay = uncapped ? 0 : Math.max(0, TIC_MS - dt);
-    setTimeout(stepLoop, delay);
+    if (uncapped) {
+      yieldImmediate(stepLoop);
+    } else {
+      const delay = Math.max(0, TIC_MS - dt);
+      setTimeout(stepLoop, delay);
+    }
   };
   statusEl.textContent =
     `booted in ${initWallMs.toFixed(0)}ms · ${(doom.init_cycles / 1e6).toFixed(1)}M cyc · ${fmtGas(doom.init_gas)} gas`;
