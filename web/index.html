@@ -446,6 +446,16 @@
     border-color: color-mix(in srgb, var(--pos) 52%, transparent);
     font-weight: 600;
   }
+  button.active-cyan {
+    color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 14%, transparent);
+    border-color: color-mix(in srgb, var(--cyan) 50%, transparent);
+    font-weight: 600;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 
   .seg-group {
     display: inline-flex;
@@ -458,7 +468,7 @@
     border: 0;
     border-right: 1px solid var(--line);
     border-radius: 0;
-    padding: 4px 9px;
+    padding: 5px 10px;
   }
   .seg-group button:last-child { border-right: 0; }
   .seg-group button.active {
@@ -469,6 +479,224 @@
     background: var(--pos-soft);
     color: var(--pos);
   }
+  .seg-group button.active-cyan {
+    background: color-mix(in srgb, var(--cyan) 16%, transparent);
+    color: var(--cyan);
+  }
+
+  /* Valve-style 4-metric telemetry strip */
+  .hud-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 820px) {
+    .hud-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .hud-tile {
+    background: var(--bg-card);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    padding: 10px 13px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .hud-k {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+  }
+  .hud-v {
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-v.state-text {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 26px;
+  }
+  .hud-v.ok { color: var(--pos); }
+  .hud-v.cyan { color: var(--cyan); }
+  .hud-v.warn { color: var(--warn); }
+  .hud-v.muted { color: var(--fg-dim); }
+  .hud-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Pulsing live dot */
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.82); }
+  }
+  .state-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--fg-mute);
+    flex: 0 0 auto;
+  }
+  .state-dot.live-gpu { background: var(--pos); animation: pulseDot 1.2s ease-in-out infinite; }
+  .state-dot.live-cpu { background: var(--cyan); animation: pulseDot 1.2s ease-in-out infinite; }
+  .state-dot.boot { background: var(--warn); animation: pulseDot 0.9s ease-in-out infinite; }
+  .state-dot.paused { background: var(--fg-mute); }
+
+  /* Source cl_showfps corner HUD overlay inside canvas */
+  #canvas-hud {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    padding: 4px 8px;
+    background: rgba(9, 10, 15, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #F2F4F8;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  #canvas-hud .hud-gpu { color: #22C55E; }
+  #canvas-hud .hud-cpu { color: #38BDF8; }
+  #canvas-hud .hud-dim { color: #9CA3B5; }
+
+  /* Labeled control rows in Proof Engine */
+  .ctrl-grid-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 9px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+    min-width: 50px;
+  }
+  #webgpu-error-bar {
+    display: none;
+    margin-bottom: 10px;
+    padding: 6px 9px;
+    background: var(--warn-soft);
+    border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--warn);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  #webgpu-error-bar.active { display: block; }
+
+  /* Head-to-head WebGPU vs CPU comparison box */
+  .cmp-wrap {
+    margin: 10px 0 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .cmp-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+  }
+  .cmp-cell {
+    padding: 8px 10px;
+    border-left: 3px solid transparent;
+    min-width: 0;
+  }
+  .cmp-cell:first-child { border-right: 1px solid var(--line); }
+  .cmp-cell.active-gpu {
+    border-left-color: var(--pos);
+    background: var(--pos-soft);
+  }
+  .cmp-cell.active-cpu {
+    border-left-color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 10%, transparent);
+  }
+  .cmp-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+    margin-bottom: 3px;
+  }
+  .cmp-cell.active-gpu .cmp-head { color: var(--pos); }
+  .cmp-cell.active-cpu .cmp-head { color: var(--cyan); }
+  .cmp-val {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .cmp-sub {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--fg-dim);
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #cmp-verdict {
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--fg-dim);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  #cmp-verdict.ok { color: var(--pos); }
+  #cmp-verdict.warn { color: var(--warn); }
 
   .ctrl-row {
     display: flex;
@@ -741,10 +969,34 @@
     <p>Client-side FastMachine renders <code>doom_rv32i.elf</code> with live gas metering while a dedicated Rayon worker proves <code>doom_logic_rv32i.elf</code> via BitZ-native Ligerito commitments.</p>
   </div>
 
+  <div class="hud-strip" aria-label="Live performance telemetry">
+    <div class="hud-tile">
+      <div class="hud-k">Game FPS</div>
+      <div id="hero-game-fps" class="hud-v">—</div>
+      <div id="hero-game-sub" class="hud-sub">booting FastMachine…</div>
+    </div>
+    <div class="hud-tile">
+      <div class="hud-k">Proved FPS</div>
+      <div id="hero-proved-fps" class="hud-v">—</div>
+      <div id="hero-proved-sub" class="hud-sub">waiting for proof #1</div>
+    </div>
+    <div class="hud-tile">
+      <div class="hud-k">Prover state</div>
+      <div id="hero-state" class="hud-v state-text warn"><i id="hero-state-dot" class="state-dot boot"></i><span id="hero-state-label">BOOTING…</span></div>
+      <div id="hero-state-sub" class="hud-sub">loading assets…</div>
+    </div>
+    <div class="hud-tile">
+      <div class="hud-k">WebGPU vs CPU</div>
+      <div id="hero-speedup" class="hud-v state-text muted">UNMEASURED</div>
+      <div id="hero-speedup-sub" class="hud-sub">click Compare A/B below</div>
+    </div>
+  </div>
+
   <div class="layout">
     <div class="stage-card">
       <div class="screen-wrap">
         <canvas id="screen" width="320" height="200"></canvas>
+        <div id="canvas-hud">0 FPS <span class="hud-dim">· booting</span></div>
         <div id="oog-banner">out of gas — raise budget to resume</div>
       </div>
 
@@ -777,17 +1029,48 @@
           <span id="prover-badge" class="badge">init</span>
         </div>
 
-        <div class="ctrl-row">
-          <div class="seg-group">
-            <button id="btn-prove-off">Off</button>
-            <button id="btn-cont-100">Rel100</button>
-            <button id="btn-cont-128" class="active-green">Rel128</button>
+        <div id="webgpu-error-bar"></div>
+
+        <div class="ctrl-grid-row">
+          <div class="ctrl-label-group">
+            <span class="ctrl-label">Backend</span>
+            <div class="seg-group">
+              <button id="btn-be-webgpu" class="active-green" title="Prove on WebGPU GPU shaders">WebGPU</button>
+              <button id="btn-be-cpu" title="Prove on CPU Rayon WASM SIMD">CPU</button>
+            </div>
+          </div>
+          <button id="btn-compare" title="Run one proof on WebGPU and one on CPU with identical settings">Compare A/B</button>
+        </div>
+
+        <div class="ctrl-grid-row">
+          <div class="ctrl-label-group">
+            <span class="ctrl-label">Prover</span>
+            <div class="seg-group">
+              <button id="btn-prove-off">Off</button>
+              <button id="btn-cont-128" class="active-green">On (128b)</button>
+              <button id="btn-cont-100">100b</button>
+            </div>
           </div>
           <div class="ctrl-actions">
-            <button id="btn-webgpu" class="active-green" title="Toggle WebGPU GPU prover vs CPU WASM SIMD">WebGPU</button>
             <button id="btn-prove-once">Step</button>
-            <button id="btn-sync" class="active">Lockstep</button>
+            <button id="btn-sync">Free-run</button>
           </div>
+        </div>
+
+        <div class="cmp-wrap">
+          <div class="cmp-grid">
+            <div id="cmp-card-gpu" class="cmp-cell">
+              <div class="cmp-head"><span>WebGPU</span><span id="cmp-gpu-tag"></span></div>
+              <div id="cmp-gpu-ms" class="cmp-val">—</div>
+              <div id="cmp-gpu-sub" class="cmp-sub">not run yet</div>
+            </div>
+            <div id="cmp-card-cpu" class="cmp-cell">
+              <div class="cmp-head"><span>CPU SIMD</span><span id="cmp-cpu-tag"></span></div>
+              <div id="cmp-cpu-ms" class="cmp-val">—</div>
+              <div id="cmp-cpu-sub" class="cmp-sub">not run yet</div>
+            </div>
+          </div>
+          <div id="cmp-verdict">Click "Compare A/B" or switch backend to measure speedup</div>
         </div>
 
         <div class="param-grid">
@@ -811,19 +1094,9 @@
           </label>
         </div>
 
-        <div class="kpi-grid">
-          <div class="kpi-box">
-            <div class="kpi-k">Proved rate</div>
-            <div id="p-fps" class="kpi-v">—</div>
-          </div>
-          <div class="kpi-box">
-            <div class="kpi-k">Prove / verify</div>
-            <div id="p-times" class="kpi-v">—</div>
-          </div>
-        </div>
-
         <dl class="kv">
-          <dt>Backend</dt><dd id="p-backend">initializing…</dd>
+          <dt>Proved rate</dt><dd id="p-fps">—</dd>
+          <dt>Prove / verify</dt><dd id="p-times">—</dd>
           <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
           <dt>Throughput</dt><dd id="p-cps">—</dd>
           <dt>Proof size</dt><dd id="p-size">—</dd>
@@ -913,8 +1186,30 @@ const pCount = document.getElementById("p-count");
 const pCps = document.getElementById("p-cps");
 const pSize = document.getElementById("p-size");
 const pPool = document.getElementById("p-pool");
-const pBackend = document.getElementById("p-backend");
-const btnWebGpu = document.getElementById("btn-webgpu");
+const heroGameFps = document.getElementById("hero-game-fps");
+const heroGameSub = document.getElementById("hero-game-sub");
+const heroProvedFps = document.getElementById("hero-proved-fps");
+const heroProvedSub = document.getElementById("hero-proved-sub");
+const heroState = document.getElementById("hero-state");
+const heroStateDot = document.getElementById("hero-state-dot");
+const heroStateLabel = document.getElementById("hero-state-label");
+const heroStateSub = document.getElementById("hero-state-sub");
+const heroSpeedup = document.getElementById("hero-speedup");
+const heroSpeedupSub = document.getElementById("hero-speedup-sub");
+const canvasHud = document.getElementById("canvas-hud");
+const webgpuErrorBar = document.getElementById("webgpu-error-bar");
+const btnBeWebGpu = document.getElementById("btn-be-webgpu");
+const btnBeCpu = document.getElementById("btn-be-cpu");
+const btnCompare = document.getElementById("btn-compare");
+const cmpCardGpu = document.getElementById("cmp-card-gpu");
+const cmpCardCpu = document.getElementById("cmp-card-cpu");
+const cmpGpuTag = document.getElementById("cmp-gpu-tag");
+const cmpCpuTag = document.getElementById("cmp-cpu-tag");
+const cmpGpuMs = document.getElementById("cmp-gpu-ms");
+const cmpGpuSub = document.getElementById("cmp-gpu-sub");
+const cmpCpuMs = document.getElementById("cmp-cpu-ms");
+const cmpCpuSub = document.getElementById("cmp-cpu-sub");
+const cmpVerdict = document.getElementById("cmp-verdict");
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -989,6 +1284,11 @@ let workerBooting = false;
 let bootStage = "loading assets...";
 let provingInFlight = false;
 let provingStartedAt = 0;
+let comparingAB = false;
+let cmpStats = { webgpu: null, cpu: null };
+let lastFrameTs = 0;
+let lastFrameDtMs = 0;
+const recentFrameDeltas = [];
 let continuousMode = "128"; // null | "100" | "128"
 let lockstepMode = false;
 let batchTics = 6;
@@ -1182,48 +1482,141 @@ if (btnTheme) {
   };
 }
 
+function fmtSecs(ms) {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(0)}ms`;
+}
+
+function clearCompareStats() {
+  cmpStats = { webgpu: null, cpu: null };
+  updateCompareUi();
+}
+
+function updateCompareUi() {
+  const g = cmpStats.webgpu;
+  const c = cmpStats.cpu;
+  const isGpu = proverBackend === "webgpu" && workerReady && !workerBooting;
+  const isCpu = proverBackend === "cpu" && workerReady && !workerBooting;
+  if (cmpCardGpu) cmpCardGpu.className = isGpu ? "cmp-cell active-gpu" : "cmp-cell";
+  if (cmpCardCpu) cmpCardCpu.className = isCpu ? "cmp-cell active-cpu" : "cmp-cell";
+  if (cmpGpuTag) cmpGpuTag.textContent = isGpu ? "ACTIVE" : "";
+  if (cmpCpuTag) cmpCpuTag.textContent = isCpu ? "ACTIVE" : "";
+
+  if (cmpGpuMs) cmpGpuMs.textContent = g ? fmtSecs(g.proveMs) : "—";
+  if (cmpGpuSub) cmpGpuSub.textContent = g ? `${g.verifyMs.toFixed(0)}ms verify · ${g.fps.toFixed(2)} pFPS` : "not run yet";
+  if (cmpCpuMs) cmpCpuMs.textContent = c ? fmtSecs(c.proveMs) : "—";
+  if (cmpCpuSub) cmpCpuSub.textContent = c ? `${c.verifyMs.toFixed(0)}ms verify · ${c.fps.toFixed(2)} pFPS` : "not run yet";
+
+  if (g && c && g.proveMs > 0 && c.proveMs > 0) {
+    const ratio = c.proveMs / g.proveMs;
+    const diffMs = Math.round(g.proveMs - c.proveMs);
+    const spec = `${batchTics}t 1/${1 << logInvRate} ${activeThreads}T`;
+    if (ratio >= 1.03) {
+      const txt = `WebGPU is ${ratio.toFixed(2)}× faster (${diffMs} ms) · ${spec}`;
+      if (cmpVerdict) { cmpVerdict.textContent = txt; cmpVerdict.className = "ok"; }
+      if (heroSpeedup) { heroSpeedup.textContent = `${ratio.toFixed(2)}× FASTER`; heroSpeedup.className = "hud-v state-text ok"; }
+      if (heroSpeedupSub) heroSpeedupSub.textContent = `${fmtSecs(g.proveMs)} GPU vs ${fmtSecs(c.proveMs)} CPU`;
+    } else if (ratio <= 0.97) {
+      const inv = g.proveMs / c.proveMs;
+      const txt = `CPU is ${inv.toFixed(2)}× faster (+${Math.abs(diffMs)} ms) · ${spec}`;
+      if (cmpVerdict) { cmpVerdict.textContent = txt; cmpVerdict.className = "warn"; }
+      if (heroSpeedup) { heroSpeedup.textContent = `CPU ${inv.toFixed(2)}×`; heroSpeedup.className = "hud-v state-text warn"; }
+      if (heroSpeedupSub) heroSpeedupSub.textContent = `${fmtSecs(g.proveMs)} GPU vs ${fmtSecs(c.proveMs)} CPU`;
+    } else {
+      const txt = `Tie (${ratio.toFixed(2)}×) · ${spec}`;
+      if (cmpVerdict) { cmpVerdict.textContent = txt; cmpVerdict.className = ""; }
+      if (heroSpeedup) { heroSpeedup.textContent = `TIE (${ratio.toFixed(2)}×)`; heroSpeedup.className = "hud-v state-text muted"; }
+      if (heroSpeedupSub) heroSpeedupSub.textContent = `${fmtSecs(g.proveMs)} GPU vs ${fmtSecs(c.proveMs)} CPU`;
+    }
+  } else {
+    const prompt = g && !c
+      ? "Run CPU (or Compare A/B) to measure WebGPU speedup"
+      : c && !g
+        ? "Run WebGPU (or Compare A/B) to measure WebGPU speedup"
+        : 'Click "Compare A/B" or switch backend to measure speedup';
+    if (cmpVerdict) { cmpVerdict.textContent = prompt; cmpVerdict.className = ""; }
+    if (heroSpeedup) { heroSpeedup.textContent = "NEED BOTH"; heroSpeedup.className = "hud-v state-text muted"; }
+    if (heroSpeedupSub) heroSpeedupSub.textContent = "click Compare A/B below";
+  }
+}
+
+function updateCanvasHud() {
+  if (!canvasHud) return;
+  const realFps = recentFrameDeltas.length > 0
+    ? 1000 / Math.max(recentFrameDeltas.reduce((a, b) => a + b, 0) / recentFrameDeltas.length, 0.1)
+    : 0;
+  const beClass = proverBackend === "webgpu" ? "hud-gpu" : "hud-cpu";
+  const beTxt = (workerBooting || !workerReady)
+    ? "BOOTING"
+    : (provingInFlight || continuousMode !== null)
+      ? `${proverBackend.toUpperCase()} ${rollingProvedFps > 0 ? rollingProvedFps.toFixed(2) + " pFPS" : "…"}`
+      : `${proverBackend.toUpperCase()} PAUSED`;
+  canvasHud.innerHTML =
+    `${realFps.toFixed(0)} FPS <span class="hud-dim">· ${lastFrameDtMs.toFixed(1)}ms |</span> ` +
+    `<span class="${(workerBooting || !workerReady) ? "hud-dim" : beClass}">${beTxt}</span>`;
+}
+
 function updatePoolUi() {
   const modeTag = self.crossOriginIsolated
     ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
     : "1T";
   const syncTag = lockstepMode ? `lockstep (${verifiedCredits})` : "free-run";
   pPool.textContent = `${modeTag} · ${syncTag}`;
+  const booting = workerBooting || !workerReady;
+
   if (headerBackendPill) {
-    const booting = workerBooting || !workerReady;
     const bLabel = booting ? "BOOT" : proverBackend.toUpperCase();
     const cls = booting ? "backend-pill" : (proverBackend === "webgpu" ? "backend-pill gpu" : "backend-pill cpu");
     headerBackendPill.className = cls;
     headerBackendPill.innerHTML = `<i class="live-dot"></i>${bLabel} · ${modeTag}`;
   }
-  if (pBackend) {
-    if (workerBooting || !workerReady) {
-      pBackend.textContent = bootStage || `booting (${modeTag})…`;
-      pBackend.className = "";
-      pBackend.removeAttribute("title");
-    } else if (proverBackend === "webgpu") {
-      pBackend.textContent = "WebGPU (GPU)";
-      pBackend.className = "ok";
-      pBackend.title = "Resident wgpu WebGPU prover active";
-    } else if (disableWebGpu) {
-      pBackend.textContent = "CPU (WASM SIMD)";
-      pBackend.className = "";
-      pBackend.title = "WebGPU disabled by toggle or ?webgpu=0";
+  if (webgpuErrorBar) {
+    if (proverWebGpuError && !disableWebGpu && !booting) {
+      webgpuErrorBar.textContent = `WebGPU unavailable (using CPU fallback): ${proverWebGpuError}`;
+      webgpuErrorBar.className = "active";
     } else {
-      pBackend.textContent = "CPU fallback";
-      pBackend.className = "warn";
-      pBackend.title = proverWebGpuError || "WebGPU unavailable in this browser";
+      webgpuErrorBar.textContent = "";
+      webgpuErrorBar.className = "";
     }
   }
-  if (btnWebGpu) {
-    btnWebGpu.textContent = disableWebGpu ? "CPU only" : (proverBackend === "webgpu" && !workerBooting ? "WebGPU on" : "WebGPU");
-    btnWebGpu.classList.toggle("active-green", !disableWebGpu && (workerBooting || proverBackend === "webgpu"));
-    btnWebGpu.classList.toggle("active", disableWebGpu);
+  if (heroState && heroStateDot && heroStateLabel && heroStateSub) {
+    if (booting) {
+      heroStateDot.className = "state-dot boot";
+      heroState.className = "hud-v state-text warn";
+      heroStateLabel.textContent = "BOOTING…";
+      heroStateSub.textContent = bootStage || `starting ${modeTag}`;
+    } else if (comparingAB) {
+      heroStateDot.className = proverBackend === "webgpu" ? "state-dot live-gpu" : "state-dot live-cpu";
+      heroState.className = proverBackend === "webgpu" ? "hud-v state-text ok" : "hud-v state-text cyan";
+      heroStateLabel.textContent = `A/B · ${proverBackend.toUpperCase()}`;
+      heroStateSub.textContent = `benchmarking ${modeTag}`;
+    } else if (provingInFlight || continuousMode !== null) {
+      const isGpu = proverBackend === "webgpu";
+      heroStateDot.className = isGpu ? "state-dot live-gpu" : "state-dot live-cpu";
+      heroState.className = isGpu ? "hud-v state-text ok" : "hud-v state-text cyan";
+      heroStateLabel.textContent = `PROVING · ${isGpu ? "WEBGPU" : "CPU"}`;
+      const elapsed = provingInFlight ? `${((performance.now() - provingStartedAt) / 1000).toFixed(1)}s` : "starting…";
+      heroStateSub.textContent = `proof #${proofsTotal + 1} · ${elapsed} · ${modeTag}`;
+    } else {
+      heroStateDot.className = "state-dot paused";
+      heroState.className = "hud-v state-text muted";
+      heroStateLabel.textContent = `PAUSED · ${proverBackend.toUpperCase()}`;
+      heroStateSub.textContent = `${proofsOk} proofs verified · ${modeTag}`;
+    }
+  }
+  if (btnBeWebGpu && btnBeCpu) {
+    const gpuSelected = !disableWebGpu && (booting || proverBackend === "webgpu");
+    btnBeWebGpu.className = gpuSelected ? "active-green" : "";
+    btnBeCpu.className = disableWebGpu ? "active-cyan" : (!booting && proverBackend === "cpu" ? "active-cyan" : "");
+    btnBeWebGpu.disabled = comparingAB;
+    btnBeCpu.disabled = comparingAB;
   }
   btnSync.textContent = lockstepMode ? "Lockstep" : "Free-run";
   btnSync.classList.toggle("active", lockstepMode);
   btnProveOff.classList.toggle("active", continuousMode === null);
   btnCont100.classList.toggle("active-green", continuousMode === "100");
   btnCont128.classList.toggle("active-green", continuousMode === "128");
+  updateCompareUi();
+  updateCanvasHud();
 }
 
 function updateProverHudFromStats(s, experimental, totalWallMs) {
@@ -1255,9 +1648,28 @@ function updateProverHudFromStats(s, experimental, totalWallMs) {
   pCount.textContent = `${proofsOk} / ${ticsOk}t`;
   pCps.textContent = `${realCps.toFixed(0)} cyc/s (${padCps.toFixed(0)} pad)`;
   pSize.textContent = `${kb.toFixed(1)} KiB (${(kb / tics).toFixed(1)}K/t · 1/${rateDenom})`;
+
+  if (heroProvedFps) {
+    heroProvedFps.textContent = instFps.toFixed(2);
+    heroProvedFps.className = s.ok ? (proverBackend === "webgpu" ? "hud-v ok" : "hud-v cyan") : "hud-v warn";
+  }
+  if (heroProvedSub) {
+    heroProvedSub.textContent = `${fmtSecs(s.prove_ms)} prove · ${s.verify_ms.toFixed(0)}ms verify`;
+  }
+  if (s.ok) {
+    cmpStats[proverBackend] = {
+      proveMs: s.prove_ms,
+      verifyMs: s.verify_ms,
+      wallMs: wall,
+      fps: instFps,
+      batch: tics,
+      rate: s.log_inv_rate || logInvRate,
+      threads: activeThreads,
+    };
+  }
   updatePoolUi();
 
-  proverBadge.textContent = s.ok ? `${proverBackend} verified #${proofsTotal}` : `${proverBackend} fail #${proofsTotal}`;
+  proverBadge.textContent = s.ok ? `${proverBackend} #${proofsTotal} ok` : `${proverBackend} #${proofsTotal} fail`;
   proverBadge.className = s.ok ? "badge ok" : "badge oog";
 
   const hashHex = "0x" + (s.state_hash >>> 0).toString(16).padStart(8, "0");
@@ -1743,11 +2155,28 @@ async function main() {
     const t0 = performance.now();
     const s = gasBudget > 0 ? doom.tick_with_gas_limit(heldMask, gasBudget) : doom.tick(heldMask);
     const dt = performance.now() - t0;
+    lastFrameDtMs = dt;
     if (!s.out_of_gas) {
       blit(doom);
       frameCount++;
+      if (lastFrameTs > 0) {
+        const delta = t0 - lastFrameTs;
+        if (delta > 0 && delta < 5000) {
+          recentFrameDeltas.push(delta);
+          if (recentFrameDeltas.length > 15) recentFrameDeltas.shift();
+        }
+      }
+      lastFrameTs = t0;
+    }
+    const realFps = recentFrameDeltas.length > 0
+      ? 1000 / Math.max(recentFrameDeltas.reduce((a, b) => a + b, 0) / recentFrameDeltas.length, 0.1)
+      : 0;
+    if (heroGameFps) heroGameFps.textContent = realFps > 0 ? realFps.toFixed(realFps >= 100 ? 0 : 1) : "—";
+    if (heroGameSub) {
+      heroGameSub.textContent = `${dt.toFixed(1)} ms/tic · ${lockstepMode ? "lockstep" : (uncapped ? "uncapped" : "35 cap")}`;
     }
     updateGasHud(s, dt);
+    updateCanvasHud();
     statusEl.textContent =
       `frame ${frameCount} · ${(s.cycles / 1e6).toFixed(2)}M cyc · gas ${fmtGas(s.gas)} · ` +
       `0x${(s.frame_hash >>> 0).toString(16).padStart(8, "0")}` +
@@ -1765,6 +2194,7 @@ async function main() {
     const curRate = logInvRate;
     proverBadge.textContent = `proving #${proofsTotal + 1}`;
     proverBadge.className = "badge proving";
+    updatePoolUi();
     try {
       const res = await proveOneTic(heldMask || 1, experimental, curBatch, curRate);
       if (gen !== poolGen) return;
@@ -1778,6 +2208,7 @@ async function main() {
         proverBadge.className = "badge oog";
         proofEl.innerHTML = `<span class="err">${String(e)}</span>`;
       }
+      updatePoolUi();
     }
     if (gen === poolGen && fromContinuous && continuousMode !== null && workerReady && !workerBooting) {
       setTimeout(() => kickProof(continuousMode === "100", true), 0);
@@ -1790,8 +2221,82 @@ async function main() {
     if (mode !== null) {
       kickProof(mode === "100", true);
     } else if (!provingInFlight && workerReady) {
-      proverBadge.textContent = `idle (${activeThreads}T)`;
-      proverBadge.className = "badge ok";
+      proverBadge.textContent = "paused";
+      proverBadge.className = "badge";
+    }
+  };
+
+  const switchBackend = async (wantDisableGpu) => {
+    if (comparingAB) return;
+    if (disableWebGpu === wantDisableGpu && workerReady && !workerBooting) return;
+    disableWebGpu = wantDisableGpu;
+    if (wantDisableGpu) proverWebGpuError = null;
+    recentBatches.length = 0;
+    updatePoolUi();
+    try {
+      await spawnProverWorker(selectedThreads);
+      if (continuousMode !== null) kickProof(continuousMode === "100", true);
+    } catch (e) {
+      proverBadge.textContent = "init err";
+      proverBadge.className = "badge oog";
+      proofEl.innerHTML = `<span class="err">failed to restart prover: ${String(e)}</span>`;
+      updatePoolUi();
+    }
+  };
+
+  const runCompareAB = async () => {
+    if (comparingAB) return;
+    comparingAB = true;
+    const prevMode = continuousMode;
+    const prevDisable = disableWebGpu;
+    continuousMode = null;
+    if (btnCompare) { btnCompare.disabled = true; btnCompare.textContent = "Comparing…"; }
+    clearCompareStats();
+    let gpuWorked = false;
+    try {
+      // 1) Measure WebGPU
+      disableWebGpu = false;
+      proverWebGpuError = null;
+      await spawnProverWorker(selectedThreads);
+      if (proverBackend === "webgpu") {
+        provingInFlight = true;
+        provingStartedAt = performance.now();
+        updatePoolUi();
+        const rGpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate);
+        provingInFlight = false;
+        gpuWorked = Boolean(rGpu.stats && rGpu.stats.ok);
+        updateProverHudFromStats(rGpu.stats, rGpu.experimental, rGpu.totalWallMs);
+      }
+
+      // 2) Measure CPU with identical (batch, rate, threads)
+      disableWebGpu = true;
+      await spawnProverWorker(selectedThreads);
+      provingInFlight = true;
+      provingStartedAt = performance.now();
+      updatePoolUi();
+      const rCpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate);
+      provingInFlight = false;
+      updateProverHudFromStats(rCpu.stats, rCpu.experimental, rCpu.totalWallMs);
+
+      // 3) Switch back to preferred backend (WebGPU if it worked, else previous setting)
+      const restoreDisable = gpuWorked ? false : prevDisable;
+      if (disableWebGpu !== restoreDisable) {
+        disableWebGpu = restoreDisable;
+        await spawnProverWorker(selectedThreads);
+      }
+    } catch (e) {
+      provingInFlight = false;
+      if (String(e) !== "prover worker restarted") {
+        proofEl.innerHTML = `<span class="err">Compare A/B error: ${String(e)}</span>`;
+      }
+    } finally {
+      comparingAB = false;
+      continuousMode = prevMode;
+      if (btnCompare) { btnCompare.disabled = false; btnCompare.textContent = "Compare A/B"; }
+      updatePoolUi();
+      if (continuousMode !== null && workerReady && !workerBooting) {
+        setTimeout(() => kickProof(continuousMode === "100", true), 0);
+      }
     }
   };
 
@@ -1803,33 +2308,22 @@ async function main() {
     lockstepMode = !lockstepMode;
     updatePoolUi();
   };
-  if (btnWebGpu) {
-    btnWebGpu.onclick = async () => {
-      disableWebGpu = !disableWebGpu;
-      proverWebGpuError = null;
-      recentBatches.length = 0;
-      updatePoolUi();
-      try {
-        await spawnProverWorker(selectedThreads);
-        if (continuousMode !== null) kickProof(continuousMode === "100", true);
-      } catch (e) {
-        proverBadge.textContent = "init err";
-        proverBadge.className = "badge oog";
-        proofEl.innerHTML = `<span class="err">failed to restart prover: ${String(e)}</span>`;
-      }
-    };
-  }
+  if (btnBeWebGpu) btnBeWebGpu.onclick = () => switchBackend(false);
+  if (btnBeCpu) btnBeCpu.onclick = () => switchBackend(true);
+  if (btnCompare) btnCompare.onclick = () => runCompareAB();
 
   selBatch.onchange = () => {
     batchTics = Math.max(1, parseInt(selBatch.value, 10) || 6);
     recentBatches.length = 0;
     verifiedCredits = Math.min(verifiedCredits, batchTics * 2);
+    clearCompareStats();
     updatePoolUi();
   };
 
   selRate.onchange = () => {
     logInvRate = Math.max(1, Math.min(3, parseInt(selRate.value, 10) || 1));
     recentBatches.length = 0;
+    clearCompareStats();
     updatePoolUi();
   };
 
@@ -1837,6 +2331,7 @@ async function main() {
     const want = Math.max(1, parseInt(selThreads.value, 10) || 1);
     selectedThreads = want;
     recentBatches.length = 0;
+    clearCompareStats();
     try {
       await spawnProverWorker(want);
       if (continuousMode !== null) kickProof(continuousMode === "100", true);
@@ -1844,13 +2339,21 @@ async function main() {
       proverBadge.textContent = "pool err";
       proverBadge.className = "badge oog";
       proofEl.innerHTML = `<span class="err">failed to respawn ${want}T worker: ${String(e)}</span>`;
+      updatePoolUi();
     }
   };
 
   setInterval(() => {
     if (provingInFlight) {
       const elapsed = performance.now() - provingStartedAt;
-      proverBadge.textContent = `proving #${proofsTotal + 1} · ${(elapsed / 1000).toFixed(1)}s`;
+      const eTxt = `${(elapsed / 1000).toFixed(1)}s`;
+      proverBadge.textContent = `#${proofsTotal + 1} · ${eTxt}`;
+      if (heroStateSub) {
+        const modeTag = self.crossOriginIsolated
+          ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
+          : "1T";
+        heroStateSub.textContent = `proof #${proofsTotal + 1} · ${eTxt} · ${modeTag}`;
+      }
     }
   }, 100);
 
