@@ -3,63 +3,69 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#090A0F" />
+<meta name="theme-color" content="#0D0A09" />
 <title>zkdoom — rv32im / ligerito-vm</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23090A0F'/%3E%3Crect x='4' y='4' width='8' height='8' rx='1' fill='%23FF4D2E'/%3E%3C/svg%3E" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='1' fill='%230D0A09' stroke='%23E8A825' stroke-width='1.5'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%23C81E1E'/%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="anonymous" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" crossorigin="anonymous" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" crossorigin="anonymous" />
 <style>
   :root,
   [data-theme="dark"] {
-    --bg: #090A0F;
-    --bg-2: #10121B;
-    --bg-card: #0E1018;
-    --bg-3: #171A26;
-    --fg: #F2F4F8;
-    --fg-dim: #9CA3B5;
-    --fg-mute: #6B7285;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-2: rgba(255, 255, 255, 0.14);
-    --head-rule: rgba(255, 255, 255, 0.14);
-    --accent: #FF4D2E;
-    --accent-hv: #E63F22;
-    --accent-soft: rgba(255, 77, 46, 0.14);
-    --pos: #22C55E;
-    --pos-soft: rgba(34, 197, 94, 0.12);
-    --cyan: #38BDF8;
-    --warn: #F59E0B;
-    --warn-soft: rgba(245, 158, 11, 0.12);
-    --err: #EF4444;
-    --err-soft: rgba(239, 68, 68, 0.12);
-    --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 14px 36px -14px rgba(0, 0, 0, 0.72);
-    --display: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+    --bg: #0D0A09;
+    --bg-2: #191513;
+    --bg-card: #221D1A;
+    --bg-3: #312924;
+    --fg: #EFE7D8;
+    --fg-dim: #B5A794;
+    --fg-mute: #7F7264;
+    --line: #342C27;
+    --line-2: #4A3F37;
+    --head-rule: #5A2018;
+    --bevel-hi: rgba(255, 228, 196, 0.10);
+    --bevel-lo: rgba(0, 0, 0, 0.78);
+    --accent: #C81E1E;
+    --accent-hv: #E02828;
+    --accent-soft: rgba(200, 30, 30, 0.18);
+    --gold: #E8A825;
+    --pos: #44D63C;
+    --pos-soft: rgba(68, 214, 60, 0.13);
+    --cyan: #4C8BF5;
+    --warn: #E8A825;
+    --warn-soft: rgba(232, 168, 37, 0.14);
+    --err: #E63229;
+    --err-soft: rgba(230, 50, 41, 0.16);
+    --shadow-card: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 12px 28px -12px rgba(0, 0, 0, 0.85);
+    --display: "Chakra Petch", "Inter", system-ui, -apple-system, sans-serif;
     --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color-scheme: dark;
   }
   [data-theme="light"] {
-    --bg: #FAF8F5;
-    --bg-2: #F3EFE9;
-    --bg-card: #FFFFFF;
-    --bg-3: #ECE6DC;
-    --fg: #18181B;
-    --fg-dim: #52525B;
-    --fg-mute: #71717A;
-    --line: #E5DFD5;
-    --line-2: #D6CFC4;
-    --head-rule: #18181B;
-    --accent: #FF4D2E;
-    --accent-hv: #E63F22;
-    --accent-soft: rgba(255, 77, 46, 0.1);
-    --pos: #047857;
-    --pos-soft: rgba(16, 185, 129, 0.1);
+    --bg: #EDE5D5;
+    --bg-2: #E3D9C5;
+    --bg-card: #F5EFE2;
+    --bg-3: #D8CCB4;
+    --fg: #1F1915;
+    --fg-dim: #574B40;
+    --fg-mute: #7D6E60;
+    --line: #D3C5AE;
+    --line-2: #B8A78D;
+    --head-rule: #7C1D1D;
+    --bevel-hi: rgba(255, 255, 255, 0.55);
+    --bevel-lo: rgba(74, 58, 42, 0.25);
+    --accent: #B91C1C;
+    --accent-hv: #991B1B;
+    --accent-soft: rgba(185, 28, 28, 0.12);
+    --gold: #B45309;
+    --pos: #15803D;
+    --pos-soft: rgba(21, 128, 61, 0.12);
     --cyan: #1D4ED8;
     --warn: #B45309;
-    --warn-soft: rgba(245, 158, 11, 0.12);
-    --err: #DC2626;
-    --err-soft: rgba(220, 38, 38, 0.1);
-    --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px -12px rgba(24, 24, 27, 0.08);
+    --warn-soft: rgba(180, 83, 9, 0.12);
+    --err: #B91C1C;
+    --err-soft: rgba(185, 28, 28, 0.12);
+    --shadow-card: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 8px 20px -12px rgba(31, 25, 21, 0.18);
     color-scheme: light;
   }
 
@@ -88,13 +94,14 @@
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Sticky top bar with single crisp rule */
+  /* Sticky top bar with crisp UAC steel / rust rule */
   header {
     position: sticky;
     top: 0;
     z-index: 40;
-    background: var(--bg);
-    border-bottom: 1px solid var(--head-rule);
+    background: linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 100%);
+    border-bottom: 2px solid var(--head-rule);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
   }
   .topbar {
     max-width: 1440px;
@@ -115,21 +122,29 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     text-decoration: none;
     font-family: var(--display);
-    font-size: 17px;
+    font-size: 19px;
     font-weight: 700;
-    letter-spacing: -0.03em;
-    color: var(--fg);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--gold);
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8);
+  }
+  [data-theme="light"] .brand {
+    color: var(--accent);
+    text-shadow: none;
   }
   .brand-mark {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
     background: var(--accent);
+    border: 1px solid var(--gold);
     display: inline-block;
     border-radius: 1px;
     flex: 0 0 auto;
+    box-shadow: inset 1px 1px 0 rgba(255, 190, 170, 0.35);
   }
   .spec-tag {
     font-family: var(--mono);
@@ -242,24 +257,48 @@
     .layout { grid-template-columns: 1fr; }
   }
 
-  /* Sleek info bar fused directly on top of the DOOM screen */
+  /* Sleek STBAR-style info strip fused directly on top of the DOOM screen */
   .doom-hud-bar {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    background: var(--bg-2);
-    border-bottom: 1px solid var(--line-2);
+    background: linear-gradient(180deg, var(--bg-3) 0%, var(--bg-2) 100%);
+    border-bottom: 2px solid var(--line-2);
+    box-shadow: inset 0 1px 0 var(--bevel-hi);
   }
   @media (max-width: 680px) {
     .doom-hud-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .doom-hud-cell {
     padding: 7px 12px;
-    border-right: 1px solid var(--line);
+    border-right: 1px solid var(--line-2);
+    box-shadow: inset 1px 0 0 var(--bevel-hi);
     min-width: 0;
   }
   .doom-hud-cell:last-child { border-right: 0; }
-  .doom-hud-cell .hud-v { font-size: 19px; line-height: 1.15; }
-  .doom-hud-cell .hud-v.state-text { font-size: 12px; min-height: 22px; }
+  .doom-hud-cell .hud-v {
+    font-family: var(--display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+    color: var(--gold);
+    text-shadow: 0 1px 0 #000;
+  }
+  [data-theme="light"] .doom-hud-cell .hud-v {
+    color: var(--fg);
+    text-shadow: none;
+  }
+  #hero-proved-fps {
+    color: var(--pos);
+  }
+  [data-theme="light"] #hero-proved-fps {
+    color: var(--pos);
+  }
+  .doom-hud-cell .hud-v.state-text {
+    font-size: 12px;
+    min-height: 22px;
+    letter-spacing: 0.04em;
+  }
 
   /* Plain top-level prover row */
   .prover-main-row {
@@ -653,7 +692,7 @@
   .card {
     background: var(--bg-card);
     border: 1px solid var(--line-2);
-    border-radius: 3px;
+    border-radius: 1px;
     box-shadow: var(--shadow-card);
   }
   .stage-card { overflow: hidden; }
@@ -661,7 +700,9 @@
   .screen-wrap {
     position: relative;
     background: #000;
-    border-bottom: 1px solid var(--line-2);
+    border-top: 2px solid #000;
+    border-bottom: 2px solid #000;
+    box-shadow: inset 0 0 0 1px var(--line-2);
     line-height: 0;
   }
   canvas#screen {
@@ -675,16 +716,17 @@
     display: none;
     position: absolute;
     inset: 0;
-    background: rgba(9, 10, 15, 0.84);
+    background: rgba(13, 10, 9, 0.86);
     color: var(--err);
     align-items: center;
     justify-content: center;
     text-align: center;
-    font-family: var(--mono);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-family: var(--display);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
+    text-shadow: 0 2px 0 #000;
     padding: 16px;
     pointer-events: none;
   }
@@ -792,13 +834,14 @@
     font-size: 11px;
     font-weight: 500;
     line-height: 1.25;
-    border-radius: 2px;
+    border-radius: 1px;
     transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
   button {
-    background: transparent;
+    background: var(--bg-2);
     color: var(--fg-dim);
     border: 1px solid var(--line-2);
+    box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
     padding: 5px 10px;
     cursor: pointer;
     white-space: nowrap;
@@ -809,14 +852,19 @@
     background: var(--bg-3);
   }
   button.primary {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: linear-gradient(180deg, var(--accent-hv) 0%, var(--accent) 100%);
+    border-color: #7A1212;
+    box-shadow: inset 1px 1px 0 rgba(255, 190, 170, 0.35), inset -1px -1px 0 rgba(40, 0, 0, 0.85);
     color: #fff;
-    font-weight: 600;
+    font-family: var(--display);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
   }
   button.primary:hover {
-    background: var(--accent-hv);
-    border-color: var(--accent-hv);
+    background: linear-gradient(180deg, #F0352E 0%, var(--accent-hv) 100%);
+    border-color: var(--gold);
     color: #fff;
   }
   button.active {
@@ -956,22 +1004,22 @@
     top: 8px;
     left: 8px;
     padding: 4px 8px;
-    background: rgba(9, 10, 15, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 2px;
+    background: rgba(13, 10, 9, 0.84);
+    border: 1px solid var(--line-2);
+    border-radius: 1px;
     font-family: var(--mono);
     font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
-    color: #F2F4F8;
+    color: var(--fg);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
     letter-spacing: 0.01em;
     white-space: nowrap;
   }
-  #canvas-hud .hud-gpu { color: #22C55E; }
-  #canvas-hud .hud-cpu { color: #38BDF8; }
-  #canvas-hud .hud-dim { color: #9CA3B5; }
+  #canvas-hud .hud-gpu { color: var(--pos); }
+  #canvas-hud .hud-cpu { color: var(--cyan); }
+  #canvas-hud .hud-dim { color: var(--fg-dim); }
 
   /* Labeled control rows in Proof Engine */
   .ctrl-grid-row {
@@ -1904,11 +1952,11 @@ function drawSparkline(scaleMax) {
   const w = sparkCanvas.width;
   const h = sparkCanvas.height;
   const cs = getComputedStyle(document.documentElement);
-  const cBg = cs.getPropertyValue("--bg-2").trim() || "#10121B";
-  const cPos = cs.getPropertyValue("--pos").trim() || "#22C55E";
-  const cWarn = cs.getPropertyValue("--warn").trim() || "#F59E0B";
-  const cErr = cs.getPropertyValue("--err").trim() || "#EF4444";
-  const cCyan = cs.getPropertyValue("--cyan").trim() || "#38BDF8";
+  const cBg = cs.getPropertyValue("--bg-2").trim() || "#191513";
+  const cPos = cs.getPropertyValue("--pos").trim() || "#44D63C";
+  const cWarn = cs.getPropertyValue("--warn").trim() || "#E8A825";
+  const cErr = cs.getPropertyValue("--err").trim() || "#E63229";
+  const cCyan = cs.getPropertyValue("--cyan").trim() || "#4C8BF5";
   sparkCtx.fillStyle = cBg;
   sparkCtx.fillRect(0, 0, w, h);
   if (gasHistory.length === 0) return;
@@ -2095,7 +2143,7 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = next;
   if (btnTheme) btnTheme.textContent = next === "dark" ? "Light" : "Dark";
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", next === "dark" ? "#090A0F" : "#FAF8F5");
+  if (meta) meta.setAttribute("content", next === "dark" ? "#0D0A09" : "#EDE5D5");
   if (gasHistory.length > 0 && doom) {
     const g = gasHistory[gasHistory.length - 1].gas;
     const peak = Math.max(doom.peak_tic_gas, g, 1);
