@@ -15,6 +15,7 @@ use ligerito_vm::{
 use ligerito_vm::verify_vm_bitz;
 #[cfg(feature = "webgpu")]
 use ligerito_vm::{prove_vm_bitz_with_rate_webgpu_async, WebGpuBitzPcs};
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 #[cfg(all(target_arch = "wasm32", feature = "wasm-parallel"))]
@@ -358,6 +359,107 @@ pub struct LogicProofStats {
     pub kills: u32,
 }
 
+/// Result returned by [`LigeritoVmLogicVerifier::verify_payload`].
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug)]
+pub struct VerifyPayloadResult {
+    pub ok: bool,
+    pub verify_ms: f64,
+    pub state_hash: u32,
+}
+
+/// Wire format passed between the GPU prover worker and a dedicated verifier worker.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ProofPayload {
+    stmt: Statement,
+    proof: BitzVmProof,
+    /// 0 = Release128, 1 = Release100, 2 = Experimental
+    policy_tag: u8,
+}
+
+#[inline]
+fn policy_to_tag(policy: AdmissionPolicy) -> u8 {
+    match policy {
+        AdmissionPolicy::Release128 => 0,
+        AdmissionPolicy::Release100 => 1,
+        AdmissionPolicy::Experimental => 2,
+    }
+}
+
+#[inline]
+fn policy_from_tag(tag: u8) -> Result<AdmissionPolicy, String> {
+    match tag {
+        0 => Ok(AdmissionPolicy::Release128),
+        1 => Ok(AdmissionPolicy::Release100),
+        2 => Ok(AdmissionPolicy::Experimental),
+        other => Err(format!("unknown AdmissionPolicy tag: {other}")),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn stats_and_payload_to_js(stats: &LogicProofStats, payload: &[u8]) -> Result<JsValue, JsValue> {
+    let obj = js_sys::Object::new();
+    let set = |k: &str, v: JsValue| -> Result<(), JsValue> {
+        js_sys::Reflect::set(&obj, &JsValue::from_str(k), &v).map(|_| ())
+    };
+    set("ok", JsValue::from_bool(stats.ok))?;
+    set("verified", JsValue::from_bool(false))?;
+    set("tics_proved", JsValue::from_f64(stats.tics_proved as f64))?;
+    set("log_inv_rate", JsValue::from_f64(stats.log_inv_rate as f64))?;
+    set("cycles", JsValue::from_f64(stats.cycles as f64))?;
+    set(
+        "num_cycles_padded",
+        JsValue::from_f64(stats.num_cycles_padded as f64),
+    )?;
+    set("gas_used", JsValue::from_f64(stats.gas_used as f64))?;
+    set("num_instrs", JsValue::from_f64(stats.num_instrs as f64))?;
+    set("log1", JsValue::from_f64(stats.log1 as f64))?;
+    set("log2", JsValue::from_f64(stats.log2 as f64))?;
+    set("proof_bytes", JsValue::from_f64(stats.proof_bytes as f64))?;
+    set("prove_ms", JsValue::from_f64(stats.prove_ms))?;
+    set("verify_ms", JsValue::from_f64(stats.verify_ms))?;
+    set("state_hash", JsValue::from_f64(stats.state_hash as f64))?;
+    set("px", JsValue::from_f64(stats.px as f64))?;
+    set("py", JsValue::from_f64(stats.py as f64))?;
+    set("angle", JsValue::from_f64(stats.angle as f64))?;
+    set("ammo", JsValue::from_f64(stats.ammo as f64))?;
+    set("kills", JsValue::from_f64(stats.kills as f64))?;
+    set("proof_payload", js_sys::Uint8Array::from(payload).into())?;
+    Ok(obj.into())
+}
+
+/// Standalone verifier for pipelined proof verification inside a dedicated Web Worker.
+#[wasm_bindgen]
+pub struct LigeritoVmLogicVerifier {
+    program: Program,
+}
+
+#[wasm_bindgen]
+impl LigeritoVmLogicVerifier {
+    #[wasm_bindgen(constructor)]
+    pub fn new(logic_elf: &[u8]) -> Result<LigeritoVmLogicVerifier, String> {
+        let (program, _ram) = Program::from_elf_with_ram(logic_elf)
+            .map_err(|e| format!("verifier from_elf_with_ram: {e}"))?;
+        Ok(Self { program })
+    }
+
+    pub fn verify_payload(&self, payload: &[u8]) -> Result<VerifyPayloadResult, String> {
+        let decoded: ProofPayload = postcard::from_bytes(payload)
+            .map_err(|e| format!("decode proof payload: {e}"))?;
+        let policy = policy_from_tag(decoded.policy_tag)?;
+        let t0 = now_ms();
+        let ok = verify_vm_bitz(&self.program, &decoded.stmt, &decoded.proof, policy)
+            .map(|()| true)
+            .map_err(|e| format!("verify_vm_bitz: {e}"))?;
+        let verify_ms = now_ms() - t0;
+        Ok(VerifyPayloadResult {
+            ok,
+            verify_ms,
+            state_hash: decoded.stmt.expected_final_regs[10],
+        })
+    }
+}
+
 /// Prepared (measured + simulated) proof batch, ready for CPU or WebGPU proving.
 struct PreparedProof {
     stmt: Statement,
@@ -376,6 +478,8 @@ pub struct LigeritoVmLogicProver {
     ram: Vec<(u32, u32)>,
     sp_init: u32,
     state_addr: u32,
+    /// Opt-in flag for the fast GPU GKR path (wired in Phase 3 to `WebGpuBitzPcs`).
+    fast_gpu_gkr: bool,
     /// Resident WebGPU BitZ prover (`cm_1` + bucketed GKR + `cm_2` on GPU).
     /// `None` until `init_webgpu()` succeeds; proving falls back to CPU.
     #[cfg(feature = "webgpu")]
@@ -440,6 +544,16 @@ impl LigeritoVmLogicProver {
         }
         #[cfg(not(feature = "webgpu"))]
         None
+    }
+
+    /// Toggle the fast GPU GKR prover flag (stored on the prover for Phase 3 wiring).
+    pub fn set_fast_gpu_gkr(&mut self, enabled: bool) {
+        self.fast_gpu_gkr = enabled;
+    }
+
+    /// Current value of the fast GPU GKR prover flag.
+    pub fn fast_gpu_gkr(&self) -> bool {
+        self.fast_gpu_gkr
     }
 
     /// `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
@@ -518,6 +632,39 @@ impl LigeritoVmLogicProver {
         self.finish_prove_batch(prep, proof, prove_ms)
             .map_err(|e| JsValue::from_str(&e))
     }
+
+    /// Async pipelined prove-only path: proves the batch (WebGPU when bound, else CPU),
+    /// optimistically commits `self.ram` so batch `N+1` can begin immediately, and returns
+    /// all `LogicProofStats` fields plus `verified: false` and `proof_payload: Uint8Array`
+    /// for parallel verification in [`LigeritoVmLogicVerifier::verify_payload`].
+    pub async fn step_and_prove_only_batch_async(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<JsValue, JsValue> {
+        let (stats, payload) = self
+            .step_and_prove_only_batch_async_inner(
+                input_mask,
+                num_tics,
+                experimental,
+                log_inv_rate,
+            )
+            .await
+            .map_err(|e| JsValue::from_str(&e))?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            return stats_and_payload_to_js(&stats, &payload);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (stats, payload);
+            Err(JsValue::from_str(
+                "step_and_prove_only_batch_async JS object return is wasm32-only; use step_and_prove_only_batch_inner on native",
+            ))
+        }
+    }
 }
 
 impl LigeritoVmLogicProver {
@@ -537,6 +684,7 @@ impl LigeritoVmLogicProver {
             ram,
             sp_init,
             state_addr,
+            fast_gpu_gkr: false,
             #[cfg(feature = "webgpu")]
             gpu_pcs: None,
             #[cfg(feature = "webgpu")]
@@ -652,13 +800,7 @@ impl LigeritoVmLogicProver {
         if ok {
             self.ram = stmt.expected_public_final_ram.clone();
         }
-        let read_field = |off: u32| -> u32 {
-            self.ram
-                .iter()
-                .find(|&&(a, _)| a == self.state_addr + off)
-                .map(|&(_, v)| v)
-                .unwrap_or(0)
-        };
+        let (px, py, angle, ammo, kills) = self.read_state_fields();
 
         Ok(LogicProofStats {
             ok,
@@ -674,12 +816,147 @@ impl LigeritoVmLogicProver {
             prove_ms,
             verify_ms,
             state_hash: stmt.expected_final_regs[10],
-            px: read_field(4) as i32,
-            py: read_field(8) as i32,
-            angle: read_field(12),
-            ammo: read_field(20) as i32,
-            kills: read_field(24),
+            px,
+            py,
+            angle,
+            ammo,
+            kills,
         })
+    }
+
+    fn read_state_fields(&self) -> (i32, i32, u32, i32, u32) {
+        let read_field = |off: u32| -> u32 {
+            self.ram
+                .iter()
+                .find(|&&(a, _)| a == self.state_addr + off)
+                .map(|&(_, v)| v)
+                .unwrap_or(0)
+        };
+        (
+            read_field(4) as i32,
+            read_field(8) as i32,
+            read_field(12),
+            read_field(20) as i32,
+            read_field(24),
+        )
+    }
+
+    /// Finish step for pipelined prove-only mode: optimistically commits final RAM
+    /// and serializes `(stmt, proof, policy)` for [`LigeritoVmLogicVerifier::verify_payload`].
+    fn finish_prove_only_batch(
+        &mut self,
+        prep: PreparedProof,
+        proof: BitzVmProof,
+        prove_ms: f64,
+    ) -> Result<(LogicProofStats, Vec<u8>), String> {
+        let PreparedProof {
+            stmt,
+            policy,
+            grind_bits: _,
+            rate: _,
+            raw_cycles,
+            num_cycles_padded,
+            tics,
+        } = prep;
+        let log_inv_rate = proof.log_inv_rate;
+        let log1 = proof.log1;
+        let log2 = proof.log2;
+        let proof_bytes = proof.approx_byte_size() as u32;
+        let gas_used = stmt.expected_gas_used;
+        let state_hash = stmt.expected_final_regs[10];
+
+        self.ram = stmt.expected_public_final_ram.clone();
+        let (px, py, angle, ammo, kills) = self.read_state_fields();
+
+        let payload = ProofPayload {
+            stmt,
+            proof,
+            policy_tag: policy_to_tag(policy),
+        };
+        let payload_bytes = postcard::to_allocvec(&payload)
+            .map_err(|e| format!("encode proof payload: {e}"))?;
+
+        Ok((
+            LogicProofStats {
+                ok: true,
+                tics_proved: tics,
+                log_inv_rate,
+                cycles: raw_cycles as u32,
+                num_cycles_padded: num_cycles_padded as u32,
+                gas_used,
+                num_instrs: self.program.instrs.len() as u32,
+                log1,
+                log2,
+                proof_bytes,
+                prove_ms,
+                verify_ms: 0.0,
+                state_hash,
+                px,
+                py,
+                angle,
+                ammo,
+                kills,
+            },
+            payload_bytes,
+        ))
+    }
+
+    pub async fn step_and_prove_only_batch_async_inner(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<(LogicProofStats, Vec<u8>), String> {
+        let prep = self.prepare_prove_batch(input_mask, num_tics, experimental, log_inv_rate)?;
+        #[cfg(feature = "webgpu")]
+        if let Some(gpu_pcs) = self.gpu_pcs.as_ref() {
+            let t0 = now_ms();
+            let proof = prove_vm_bitz_with_rate_webgpu_async(
+                gpu_pcs,
+                &self.program,
+                &prep.stmt,
+                prep.policy,
+                prep.grind_bits,
+                prep.rate,
+            )
+            .await
+            .map_err(|e: VmError| format!("prove_vm_bitz_with_rate_webgpu_async: {e}"))?;
+            let prove_ms = now_ms() - t0;
+            return self.finish_prove_only_batch(prep, proof, prove_ms);
+        }
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate(
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        )
+        .map_err(|e: VmError| format!("prove_vm_bitz_with_rate: {e}"))?;
+        let prove_ms = now_ms() - t0;
+        self.finish_prove_only_batch(prep, proof, prove_ms)
+    }
+
+    pub fn step_and_prove_only_batch_inner(
+        &mut self,
+        input_mask: u32,
+        num_tics: u32,
+        experimental: bool,
+        log_inv_rate: u32,
+    ) -> Result<(LogicProofStats, Vec<u8>), String> {
+        let prep = self.prepare_prove_batch(input_mask, num_tics, experimental, log_inv_rate)?;
+        let t0 = now_ms();
+        let proof = prove_vm_bitz_with_rate(
+            &self.program,
+            &prep.stmt,
+            prep.policy,
+            prep.grind_bits,
+            prep.rate,
+        )
+        .map_err(|e: VmError| format!("prove_vm_bitz_with_rate: {e}"))?;
+        let prove_ms = now_ms() - t0;
+        self.finish_prove_only_batch(prep, proof, prove_ms)
     }
 
     pub fn step_and_prove_batch_inner(
