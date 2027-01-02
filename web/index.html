@@ -716,6 +716,58 @@
   }
   #webgpu-error-bar.active { display: block; }
 
+  /* Boosts pill bar */
+  .boosts-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 10px;
+  }
+  .boosts-row .ctrl-label {
+    padding-top: 4px;
+    flex: 0 0 auto;
+    min-width: 44px;
+  }
+  .boosts-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .boost-pill {
+    padding: 4px 7px;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.2;
+    border-radius: 2px;
+    background: var(--bg);
+    color: var(--fg-mute);
+    border: 1px solid var(--line-2);
+  }
+  .boost-pill:hover {
+    color: var(--fg);
+    border-color: var(--fg-mute);
+    background: var(--bg-3);
+  }
+  .boost-pill.active-green {
+    color: var(--pos);
+    background: var(--pos-soft);
+    border-color: color-mix(in srgb, var(--pos) 52%, transparent);
+    font-weight: 600;
+  }
+  .boost-pill.active-cyan {
+    color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 14%, transparent);
+    border-color: color-mix(in srgb, var(--cyan) 50%, transparent);
+    font-weight: 600;
+  }
+  .boost-pill.warn {
+    color: var(--warn);
+    background: var(--warn-soft);
+    border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  }
+
   /* Head-to-head WebGPU vs CPU comparison box */
   .cmp-wrap {
     margin: 10px 0 12px;
@@ -880,19 +932,18 @@
   .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
   #proof-status {
-    margin-top: 10px;
-    padding: 8px 10px;
+    margin: 0;
+    padding: 7px 12px;
     background: var(--bg-2);
-    border: 1px solid var(--line);
-    border-left: 2px solid var(--accent);
-    border-radius: 2px;
+    border-top: 1px solid var(--line);
     font-family: var(--mono);
     font-size: 10.5px;
     color: var(--fg-dim);
     white-space: pre-wrap;
-    line-height: 1.5;
+    line-height: 1.4;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
+    overflow-x: hidden;
   }
 
   /* Gas meter */
@@ -1103,6 +1154,7 @@
         <div id="status">loading wasm and rv32im guests...</div>
         <div class="key-hint">WASD move · Ctrl/F fire · Space/E use · Enter menu</div>
       </div>
+      <div id="proof-status">initializing worker...</div>
     </div>
 
     <aside class="side-stack">
@@ -1146,6 +1198,17 @@
           </div>
         </div>
         <div id="sync-hint" class="sync-hint">Free-run: playable 35 FPS preview (prover runs async)</div>
+
+        <div class="boosts-row" aria-label="Performance boosts">
+          <span class="ctrl-label">Boosts</span>
+          <div class="boosts-pills">
+            <button id="btn-opt-fast-guest" class="boost-pill active-green" type="button" title="Use optimized doom_logic_fast_rv32i.elf guest for larger 4K/8K batches">Fast guest</button>
+            <button id="btn-opt-async-verify" class="boost-pill active-green" type="button" title="Overlap CPU verification on a dedicated verifier worker while GPU proves next batch">Async verify</button>
+            <button id="btn-opt-rel100" class="boost-pill" type="button" title="Toggle Rel100 (100b faster verify/open) vs Rel128 (128b)">Rel100</button>
+            <button id="btn-opt-max-cpu" class="boost-pill" type="button" title="Use all hardware CPU workers instead of auto cap">Max CPU</button>
+            <button id="btn-opt-gpu-gkr" class="boost-pill active-green" type="button" title="Toggle fast GPU GKR kernel live without restarting worker">GPU GKR</button>
+          </div>
+        </div>
 
         <div class="cmp-wrap">
           <div class="cmp-grid">
@@ -1203,8 +1266,6 @@
               <dt>Proof size</dt><dd id="p-size">—</dd>
               <dt>Pool / sync</dt><dd id="p-pool">—</dd>
             </dl>
-
-            <div id="proof-status">initializing worker...</div>
           </div>
         </details>
       </section>
@@ -1280,6 +1341,9 @@ import init, { initThreadPool, LigeritoVmDoom, LigeritoVmLogicProver } from "./p
 const WASM_JS_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm.js", import.meta.url).href;
 const WASM_BIN_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm_bg.wasm", import.meta.url).href;
 const WORKER_URL = new URL("./rv32i-prover-worker.js", import.meta.url).href;
+const VERIFIER_WORKER_URL = new URL("./rv32i-verifier-worker.js", import.meta.url).href;
+const FAST_GUEST_4K_FRAMES = 30;
+const FAST_GUEST_8K_FRAMES = 60;
 
 const statusEl = document.getElementById("status");
 const proofEl = document.getElementById("proof-status");
@@ -1328,6 +1392,11 @@ const btnProveOnce = document.getElementById("btn-prove-once");
 const btnSyncFree = document.getElementById("btn-sync-free");
 const btnSyncLock = document.getElementById("btn-sync-lock");
 const btnSyncRaw = document.getElementById("btn-sync-raw");
+const btnOptFastGuest = document.getElementById("btn-opt-fast-guest");
+const btnOptAsyncVerify = document.getElementById("btn-opt-async-verify");
+const btnOptRel100 = document.getElementById("btn-opt-rel100");
+const btnOptMaxCpu = document.getElementById("btn-opt-max-cpu");
+const btnOptGpuGkr = document.getElementById("btn-opt-gpu-gkr");
 const syncHint = document.getElementById("sync-hint");
 const selBatch = document.getElementById("sel-batch");
 const selRate = document.getElementById("sel-rate");
@@ -1380,7 +1449,15 @@ const KEY_BITS = {
 
 let heldMask = 0;
 let doom = null;
+let stdLogicElfBytes = null;
+let fastLogicElfBytes = null;
 let logicElfBytes = null;
+let fastGuestAvailable = false;
+let fastGuestEnabled = true;
+let asyncVerifyEnabled = true;
+let fastGpuGkrEnabled = true;
+let proverHasAsyncVerify = false;
+let proverHasFastGpuGkr = false;
 let compiledWasmModule = null;
 let fallbackLogicProver = null;
 let proverBackend = "cpu"; // "webgpu" | "cpu" — active proving backend
@@ -1389,11 +1466,25 @@ let proverWebGpuError = null;
 let disableWebGpu = false;
 let useMainThreadFallback = false;
 let proverWorker = null;
+let verifierWorker = null;
+let verifierPoolGen = 0;
+let verifierReady = false;
+let verifierAvailable = false;
+let verifierBooting = false;
+let nextVerifyReqId = 1;
+const pendingVerifyReqs = new Map();
+let pendingVerifies = 0;
+let verifiedProofs = 0;
+let verifyFailures = 0;
+let lastAsyncVerifyMs = 0;
+let lastAsyncVerifyPerFrameMs = 0;
 let poolGen = 0;
 let nextReqId = 1;
 const pendingReqs = new Map();
+const hwThreads = Math.max(1, navigator.hardwareConcurrency || 4);
+const autoThreads = Math.min(hwThreads, 16);
 let activeThreads = 1;
-let selectedThreads = 4;
+let selectedThreads = autoThreads;
 let workerReady = false;
 let workerBooting = false;
 let bootStage = "loading assets...";
@@ -1555,9 +1646,57 @@ async function fetchBytes(url) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
+async function tryFetchBytes(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    return new Uint8Array(await r.arrayBuffer());
+  } catch (_) {
+    return null;
+  }
+}
+
+function isFastGuestActive() {
+  return Boolean(fastGuestEnabled && fastGuestAvailable && fastLogicElfBytes);
+}
+
+function isAsyncVerifyActive() {
+  return Boolean(asyncVerifyEnabled && verifierAvailable && proverHasAsyncVerify && !useMainThreadFallback);
+}
+
+function updateBatchOptionsForGuest(isFast, selectDefault) {
+  const prevVal = parseInt(selBatch.value, 10) || batchTics;
+  const opt4k = isFast ? FAST_GUEST_4K_FRAMES : 19;
+  const opt8k = isFast ? FAST_GUEST_8K_FRAMES : 35;
+  const opts = [
+    [1, "1 frame (low lat)"],
+    [4, "4 frames (1K cyc)"],
+    [9, "9 frames (2K cyc)"],
+    [opt4k, isFast ? `${opt4k} frames (4K · fast)` : "19 frames (max pFPS)"],
+    [opt8k, isFast ? `${opt8k} frames (8K · fast)` : "35 frames (1s · 8K)"],
+  ];
+  selBatch.innerHTML = "";
+  for (const [val, label] of opts) {
+    const o = document.createElement("option");
+    o.value = String(val);
+    o.textContent = label;
+    selBatch.appendChild(o);
+  }
+  const targetVal = selectDefault ? opt4k : prevVal;
+  if (!opts.some(([v]) => v === targetVal)) {
+    const o = document.createElement("option");
+    o.value = String(targetVal);
+    o.textContent = `${targetVal} frames`;
+    selBatch.appendChild(o);
+  }
+  batchTics = targetVal;
+  selBatch.value = String(batchTics);
+}
+
 function populateThreadSelector(hw, initial) {
-  const maxOpt = Math.max(hw, 32);
-  const set = new Set([1, 2, 4, 6, 8, 12, 16, 24, 32, hw, initial]);
+  const autoThreads = Math.min(hw, 16);
+  const maxOpt = Math.max(hw, 32, initial);
+  const set = new Set([1, 2, 4, 6, 8, 12, 16, 24, 32, hw, autoThreads, initial]);
   const opts = Array.from(set)
     .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxOpt)
     .sort((a, b) => a - b);
@@ -1565,7 +1704,7 @@ function populateThreadSelector(hw, initial) {
   for (const n of opts) {
     const o = document.createElement("option");
     o.value = String(n);
-    o.textContent = n === hw ? `${n} (auto)` : String(n);
+    o.textContent = n === autoThreads ? `${n} (auto)` : String(n);
     if (n === initial) o.selected = true;
     selThreads.appendChild(o);
   }
@@ -1805,8 +1944,88 @@ function updatePoolUi() {
   btnProveOff.classList.toggle("active", continuousMode === null);
   btnCont100.classList.toggle("active-green", continuousMode === "100");
   btnCont128.classList.toggle("active-green", continuousMode === "128");
+  updateBoostsUi();
   updateCompareUi();
   updateCanvasHud();
+}
+
+function updateBoostsUi() {
+  if (btnOptFastGuest) {
+    const fastOn = isFastGuestActive();
+    btnOptFastGuest.classList.toggle("active-green", fastOn);
+    btnOptFastGuest.classList.toggle("warn", fastGuestEnabled && !fastGuestAvailable && Boolean(stdLogicElfBytes));
+    btnOptFastGuest.disabled = comparingAB || (!fastGuestAvailable && Boolean(stdLogicElfBytes));
+    btnOptFastGuest.title = fastGuestAvailable
+      ? (fastOn
+        ? `Fast guest active (${FAST_GUEST_4K_FRAMES}f 4K / ${FAST_GUEST_8K_FRAMES}f 8K) — click for standard doom_logic_rv32i.elf`
+        : "Click to switch to optimized doom_logic_fast_rv32i.elf")
+      : (stdLogicElfBytes
+        ? "doom_logic_fast_rv32i.elf not found (404) — using standard doom_logic_rv32i.elf"
+        : "Loading guest ELF…");
+  }
+  if (btnOptAsyncVerify) {
+    const active = isAsyncVerifyActive();
+    btnOptAsyncVerify.classList.toggle("active-green", asyncVerifyEnabled && (active || verifierBooting || !workerReady));
+    btnOptAsyncVerify.classList.toggle("warn", verifyFailures > 0);
+    btnOptAsyncVerify.textContent = pendingVerifies > 0 ? `Async ver (${pendingVerifies})` : "Async verify";
+    if (verifyFailures > 0) {
+      btnOptAsyncVerify.title = `WARNING: ${verifyFailures} async verify failure(s)!`;
+    } else if (workerReady && !verifierAvailable) {
+      btnOptAsyncVerify.title = "Async verify unavailable in loaded WASM build (inline verify active)";
+    } else if (workerReady && !proverHasAsyncVerify) {
+      btnOptAsyncVerify.title = "step_and_prove_only_batch_async unavailable in loaded WASM build (inline verify active)";
+    } else {
+      btnOptAsyncVerify.title = asyncVerifyEnabled
+        ? `Async verify ON (${verifiedProofs} verified, ${pendingVerifies} in flight)`
+        : "Async verify OFF (inline verify blocks GPU prover)";
+    }
+  }
+  if (btnOptRel100) {
+    const rel100On = continuousMode === "100";
+    btnOptRel100.classList.toggle("active-green", rel100On);
+    btnOptRel100.title = rel100On
+      ? "Rel100 active (100b faster verify/open) — click for Rel128"
+      : "Rel128 active (128b) — click for Rel100 (100b faster verify/open)";
+  }
+  if (btnOptMaxCpu) {
+    const canMax = self.crossOriginIsolated && hwThreads > autoThreads;
+    const maxOn = selectedThreads === hwThreads && hwThreads > autoThreads;
+    btnOptMaxCpu.classList.toggle("active-cyan", maxOn);
+    btnOptMaxCpu.disabled = !canMax || comparingAB;
+    btnOptMaxCpu.textContent = canMax ? `Max CPU (${hwThreads})` : "Max CPU";
+    btnOptMaxCpu.title = !self.crossOriginIsolated
+      ? "SharedArrayBuffer unavailable (missing COOP/COEP headers)"
+      : hwThreads <= autoThreads
+        ? `Auto (${autoThreads}) already equals max hardware threads (${hwThreads})`
+        : maxOn
+          ? `Using all ${hwThreads} CPU workers — click to revert to ${autoThreads} (auto)`
+          : `Click to boost from ${selectedThreads} to ${hwThreads} CPU workers`;
+  }
+  if (btnOptGpuGkr) {
+    btnOptGpuGkr.classList.toggle("active-green", fastGpuGkrEnabled);
+    btnOptGpuGkr.title = fastGpuGkrEnabled
+      ? (proverHasFastGpuGkr || !workerReady
+        ? "Fast GPU GKR ON — click to toggle live (no restart)"
+        : "Fast GPU GKR toggle queued (not exported by loaded WASM build)")
+      : "Fast GPU GKR OFF — click to enable live (no restart)";
+  }
+}
+
+function updateHeroLatencyAsyncText() {
+  if (!heroLatency || !heroLatencySub) return;
+  if (verifyFailures > 0) {
+    heroLatency.textContent = `FAIL (${verifyFailures})`;
+    heroLatency.className = "hud-v warn";
+    heroLatencySub.textContent = `ASYNC VERIFY FAILED (${verifyFailures}) · ${verifiedProofs} ok`;
+    return;
+  }
+  if (lastAsyncVerifyMs > 0) {
+    heroLatencySub.textContent =
+      `verify ${lastAsyncVerifyMs.toFixed(0)}ms (${lastAsyncVerifyPerFrameMs.toFixed(0)}ms/f · async)` +
+      (pendingVerifies > 0 ? ` · ${pendingVerifies} q` : "");
+  } else if (pendingVerifies > 0) {
+    heroLatencySub.textContent = `verifying async (${pendingVerifies} in flight)…`;
+  }
 }
 
 function updateProverHudFromStats(s, experimental, totalWallMs) {
@@ -1899,6 +2118,261 @@ function rejectPending(reason) {
   pendingReqs.clear();
 }
 
+function rejectPendingVerifies(reason) {
+  for (const [, p] of pendingVerifyReqs) p.reject(new Error(reason));
+  pendingVerifyReqs.clear();
+  pendingVerifies = 0;
+}
+
+function spawnVerifierWorker(elfBytes) {
+  const gen = ++verifierPoolGen;
+  if (verifierWorker) {
+    try { verifierWorker.terminate(); } catch (_) {}
+    verifierWorker = null;
+  }
+  rejectPendingVerifies("verifier worker restarted");
+  verifierReady = false;
+  verifierAvailable = false;
+  verifierBooting = true;
+  updateBoostsUi();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let bootTimer = null;
+    const clearBootTimer = () => {
+      if (bootTimer != null) { clearTimeout(bootTimer); bootTimer = null; }
+    };
+    let w;
+    try {
+      w = new Worker(VERIFIER_WORKER_URL, { type: "module" });
+    } catch (err) {
+      verifierBooting = false;
+      console.warn("[verifier-worker] spawn failed:", err);
+      updateBoostsUi();
+      resolve(false);
+      return;
+    }
+    verifierWorker = w;
+
+    bootTimer = setTimeout(() => {
+      if (gen !== verifierPoolGen || settled) return;
+      settled = true;
+      verifierBooting = false;
+      verifierAvailable = false;
+      try { w.terminate(); } catch (_) {}
+      updateBoostsUi();
+      resolve(false);
+    }, 15000);
+
+    w.onmessage = (ev) => {
+      if (gen !== verifierPoolGen) return;
+      const msg = ev.data || {};
+      if (msg.type === "ready") {
+        clearBootTimer();
+        verifierReady = true;
+        verifierBooting = false;
+        verifierAvailable = Boolean(msg.available);
+        updateBoostsUi();
+        if (!settled) { settled = true; resolve(verifierAvailable); }
+        return;
+      }
+      if (msg.type === "warn") {
+        console.warn("[verifier-worker]", msg.warning);
+        return;
+      }
+      if (msg.type === "verified") {
+        const p = pendingVerifyReqs.get(msg.reqId);
+        if (p) {
+          pendingVerifyReqs.delete(msg.reqId);
+          p.resolve(msg);
+        }
+        return;
+      }
+      if (msg.type === "error") {
+        if (msg.reqId != null && pendingVerifyReqs.has(msg.reqId)) {
+          const p = pendingVerifyReqs.get(msg.reqId);
+          pendingVerifyReqs.delete(msg.reqId);
+          p.reject(new Error(msg.error));
+        } else {
+          clearBootTimer();
+          verifierBooting = false;
+          verifierAvailable = false;
+          console.warn("[verifier-worker] init error:", msg.error);
+          updateBoostsUi();
+          if (!settled) { settled = true; resolve(false); }
+        }
+      }
+    };
+
+    w.onerror = (err) => {
+      if (gen !== verifierPoolGen) return;
+      clearBootTimer();
+      verifierBooting = false;
+      verifierAvailable = false;
+      const message = err && err.message ? err.message : "verifier worker script error";
+      rejectPendingVerifies(message);
+      updateBoostsUi();
+      if (!settled) { settled = true; resolve(false); }
+    };
+
+    const verThreads = self.crossOriginIsolated ? Math.min(4, hwThreads) : 1;
+    w.postMessage({
+      type: "init",
+      wasmJsUrl: WASM_JS_URL,
+      wasmModule: compiledWasmModule || null,
+      logicElfBytes: elfBytes.slice(),
+      threads: verThreads,
+      isolated: Boolean(self.crossOriginIsolated),
+    });
+  });
+}
+
+function recordProvedOnlyStats(s, experimental, totalWallMs, backend) {
+  proofsTotal++;
+  const tics = Math.max(1, s.tics_proved || batchTics || 1);
+  const rateDenom = 1 << (s.log_inv_rate || logInvRate || 1);
+  const wall = Math.max(totalWallMs || s.prove_ms, 0.1);
+  recentBatches.push({
+    tics,
+    wallMs: wall,
+    proveMs: s.prove_ms,
+    verifyMs: lastAsyncVerifyMs || 0,
+    cycles: s.cycles,
+    padded: s.num_cycles_padded,
+  });
+  if (recentBatches.length > 5) recentBatches.shift();
+  const sumTics = recentBatches.reduce((a, b) => a + b.tics, 0);
+  const sumWall = recentBatches.reduce((a, b) => a + b.wallMs, 0);
+  const sumCyc = recentBatches.reduce((a, b) => a + b.cycles, 0);
+  const sumPad = recentBatches.reduce((a, b) => a + b.padded, 0);
+  lastProveMs = s.prove_ms;
+  lastWallMs = wall;
+  const instFps = (tics * 1000) / wall;
+  const avgFps = (sumTics * 1000) / Math.max(sumWall, 0.1);
+  rollingProvedFps = avgFps;
+  const realCps = (sumCyc * 1000) / Math.max(sumWall, 0.1);
+  const padCps = (sumPad * 1000) / Math.max(sumWall, 0.1);
+  const kb = s.proof_bytes / 1024;
+
+  pFps.textContent = `${instFps.toFixed(2)} fps (avg ${avgFps.toFixed(2)})`;
+  pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${lastAsyncVerifyMs > 0 ? lastAsyncVerifyMs.toFixed(0) + "ms*" : "async…"}`;
+  pCps.textContent = `${realCps.toFixed(0)} cyc/s (${padCps.toFixed(0)} pad)`;
+  pSize.textContent = `${kb.toFixed(1)} KiB (${(kb / tics).toFixed(1)} KiB/f · 1/${rateDenom})`;
+
+  if (heroProvedFps) {
+    heroProvedFps.textContent = instFps.toFixed(2);
+    heroProvedFps.className = verifyFailures > 0
+      ? "hud-v warn"
+      : (backend === "webgpu" ? "hud-v ok" : "hud-v cyan");
+  }
+  if (heroProvedSub) {
+    heroProvedSub.textContent = `${tics} frames/proof · avg ${avgFps.toFixed(2)} FPS`;
+  }
+  if (heroLatency) {
+    heroLatency.textContent = verifyFailures > 0 ? `FAIL (${verifyFailures})` : fmtSecs(sumWall / recentBatches.length);
+    heroLatency.className = verifyFailures > 0 ? "hud-v warn" : "hud-v ok";
+  }
+  updateHeroLatencyAsyncText();
+}
+
+function dispatchAsyncVerify(res) {
+  const s = res.stats;
+  const tics = Math.max(1, s.tics_proved || batchTics || 1);
+  const rateDenom = 1 << (s.log_inv_rate || logInvRate || 1);
+  const backend = res.backend || proverBackend;
+  const experimental = Boolean(res.experimental);
+  const rawPayload = res.payload;
+  const payload = (rawPayload.byteOffset === 0 && rawPayload.byteLength === rawPayload.buffer.byteLength)
+    ? rawPayload
+    : rawPayload.slice();
+  const reqId = nextVerifyReqId++;
+  const gen = verifierPoolGen;
+  const proofIdx = proofsTotal;
+
+  pendingVerifies++;
+  recordProvedOnlyStats(s, experimental, res.totalWallMs, backend);
+  updatePoolUi();
+
+  const p = new Promise((resolve, reject) => {
+    pendingVerifyReqs.set(reqId, { resolve, reject });
+    if (!verifierWorker || !verifierAvailable || gen !== verifierPoolGen) {
+      pendingVerifyReqs.delete(reqId);
+      reject(new Error("verifier worker unavailable"));
+      return;
+    }
+    verifierWorker.postMessage({ type: "verify", reqId, payload }, [payload.buffer]);
+  });
+
+  p.then((v) => {
+    if (gen !== verifierPoolGen) return;
+    pendingVerifies = Math.max(0, pendingVerifies - 1);
+    const vMs = Number.isFinite(v.verify_ms) ? v.verify_ms : 0;
+    lastAsyncVerifyMs = vMs;
+    lastAsyncVerifyPerFrameMs = vMs / Math.max(tics, 1);
+    lastVerifyMs = vMs;
+    const hashMismatch = v.state_hash != null && s.state_hash != null && v.state_hash !== 0 && (v.state_hash >>> 0) !== (s.state_hash >>> 0);
+    const ok = Boolean(v.ok) && !hashMismatch;
+
+    if (ok) {
+      verifiedProofs++;
+      proofsOk++;
+      ticsOk += tics;
+      verifiedCredits = Math.min(verifiedCredits + tics, batchTics * 2);
+      cmpStats[backend] = {
+        proveMs: s.prove_ms,
+        verifyMs: vMs,
+        wallMs: Math.max(res.totalWallMs || s.prove_ms, 0.1),
+        fps: (tics * 1000) / Math.max(res.totalWallMs || s.prove_ms, 0.1),
+        batch: tics,
+        rate: s.log_inv_rate || logInvRate,
+        threads: activeThreads,
+      };
+      proverBadge.textContent = `${backend} #${proofIdx} ok`;
+      proverBadge.className = "badge ok";
+    } else {
+      verifyFailures++;
+      const reason = hashMismatch ? "state hash mismatch" : "ok=false";
+      console.error(`[async-verify] PROOF #${proofIdx} FAILED (${reason})`, { proof: s, verify: v });
+      proverBadge.textContent = `VERIFY FAIL (${verifyFailures})`;
+      proverBadge.className = "badge oog";
+    }
+
+    pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${vMs.toFixed(0)}ms`;
+    pCount.textContent = `${proofsOk} proofs · ${ticsOk} frames` + (verifyFailures > 0 ? ` (${verifyFailures} fail)` : "");
+    updateHeroLatencyAsyncText();
+    const hashHex = "0x" + ((ok ? (v.state_hash || s.state_hash) : s.state_hash) >>> 0).toString(16).padStart(8, "0");
+    proofEl.innerHTML = ok
+      ? `<span class="ok">ok=true (async)</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used} · ver=${vMs.toFixed(0)}ms\n` +
+        `hash=${hashHex} · pos=(${s.px},${s.py}) ang=${s.angle} ammo=${s.ammo} kills=${s.kills}`
+      : `<span class="err">ASYNC VERIFY FAILED #${proofIdx} (${hashMismatch ? "hash mismatch" : "ok=false"})</span> · ${experimental ? "rel100" : "rel128"} · ${tics} frames · ver=${vMs.toFixed(0)}ms\n` +
+        `hash=${hashHex} · failures=${verifyFailures}`;
+    updatePoolUi();
+  }).catch((err) => {
+    if (gen !== verifierPoolGen) return;
+    pendingVerifies = Math.max(0, pendingVerifies - 1);
+    if (String(err) !== "verifier worker restarted") {
+      verifyFailures++;
+      console.error("[async-verify] worker error:", err);
+      proverBadge.textContent = `VERIFY ERR (${verifyFailures})`;
+      proverBadge.className = "badge oog";
+      proofEl.innerHTML = `<span class="err">ASYNC VERIFY ERROR: ${String(err)}</span>`;
+      updateHeroLatencyAsyncText();
+    }
+    updatePoolUi();
+  });
+}
+
+function setFastGpuGkr(enabled) {
+  fastGpuGkrEnabled = Boolean(enabled);
+  if (proverWorker && workerReady) {
+    proverWorker.postMessage({ type: "set_fast_gpu_gkr", enabled: fastGpuGkrEnabled });
+  }
+  if (useMainThreadFallback && fallbackLogicProver && typeof fallbackLogicProver.set_fast_gpu_gkr === "function") {
+    fallbackLogicProver.set_fast_gpu_gkr(fastGpuGkrEnabled);
+  }
+  updateBoostsUi();
+}
+
 function spawnProverWorker(threads) {
   const gen = ++poolGen;
   if (proverWorker) {
@@ -1957,6 +2431,8 @@ function spawnProverWorker(threads) {
         proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
         proverAdapterName = msg.adapterName || null;
         proverWebGpuError = msg.webgpuError || null;
+        proverHasAsyncVerify = Boolean(msg.hasAsyncVerify);
+        proverHasFastGpuGkr = Boolean(msg.hasFastGpuGkr);
         proverBadge.textContent = `ready ${activeThreads} CPU ${proverBackend}`;
         proverBadge.className = "badge ok";
         if (proverBackend === "webgpu") {
@@ -1971,6 +2447,11 @@ function spawnProverWorker(threads) {
         if (!settled) { settled = true; resolve(activeThreads); }
         return;
       }
+      if (msg.type === "fast_gpu_gkr_set") {
+        proverHasFastGpuGkr = Boolean(msg.supported);
+        updateBoostsUi();
+        return;
+      }
       if (msg.type === "warn") {
         console.warn("[prover-worker]", msg.warning);
         proofEl.innerHTML = `<span class="warn">${msg.warning}</span>`;
@@ -1983,7 +2464,14 @@ function spawnProverWorker(threads) {
         const p = pendingReqs.get(msg.reqId);
         if (p) {
           pendingReqs.delete(msg.reqId);
-          p.resolve({ stats: msg.stats, experimental: msg.experimental, totalWallMs: msg.stats.total_wall_ms, backend: proverBackend });
+          p.resolve({
+            stats: msg.stats,
+            experimental: msg.experimental,
+            totalWallMs: msg.stats.total_wall_ms,
+            backend: proverBackend,
+            asyncVerify: Boolean(msg.asyncVerify),
+            payload: msg.payload || null,
+          });
         }
         return;
       }
@@ -2017,6 +2505,7 @@ function spawnProverWorker(threads) {
       threads,
       isolated: Boolean(self.crossOriginIsolated),
       disableWebGpu,
+      fastGpuGkr: fastGpuGkrEnabled,
     });
   });
 }
@@ -2057,6 +2546,13 @@ async function initProverWithFallback(threads) {
     if (typeof fallbackLogicProver.webgpu_adapter_name === "function") {
       proverAdapterName = fallbackLogicProver.webgpu_adapter_name() || null;
     }
+    if (typeof fallbackLogicProver.set_fast_gpu_gkr === "function") {
+      fallbackLogicProver.set_fast_gpu_gkr(fastGpuGkrEnabled);
+      proverHasFastGpuGkr = true;
+    } else {
+      proverHasFastGpuGkr = false;
+    }
+    proverHasAsyncVerify = false;
     activeThreads = mainThreads;
     workerReady = true;
     workerBooting = false;
@@ -2068,10 +2564,11 @@ async function initProverWithFallback(threads) {
   }
 }
 
-async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverride) {
+async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverride, allowAsyncVerify = true) {
   if (!workerReady) throw new Error("prover not ready");
-  const numTics = Math.max(1, Math.min(64, numTicsOverride || batchTics));
+  const numTics = Math.max(1, Math.min(128, numTicsOverride || batchTics));
   const rate = Math.max(1, Math.min(3, rateOverride || logInvRate));
+  const wantAsyncVerify = Boolean(allowAsyncVerify && isAsyncVerifyActive());
   if (useMainThreadFallback) {
     const t0 = performance.now();
     const s = typeof fallbackLogicProver.step_and_prove_batch_async === "function"
@@ -2083,6 +2580,8 @@ async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverrid
     return {
       experimental,
       totalWallMs,
+      asyncVerify: false,
+      payload: null,
       stats: {
         ok: Boolean(s.ok),
         tics_proved: s.tics_proved || numTics,
@@ -2122,6 +2621,7 @@ async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverrid
       numTics,
       experimental: Boolean(experimental),
       logInvRate: rate,
+      asyncVerify: wantAsyncVerify,
     });
   });
 }
@@ -2130,17 +2630,27 @@ async function main() {
   const params = new URLSearchParams(location.search);
   const benchMode = params.get("bench") === "1";
   disableWebGpu = params.get("webgpu") === "0" || params.get("webgpu") === "false";
-  const hw = Math.max(1, navigator.hardwareConcurrency || 4);
+  if (params.get("fast_guest") === "0" || params.get("fast_guest") === "false") {
+    fastGuestEnabled = false;
+  }
+  if (params.get("async_verify") === "0" || params.get("async_verify") === "false") {
+    asyncVerifyEnabled = false;
+  }
+  if (params.get("gpu_gkr") === "0" || params.get("gpu_gkr") === "false") {
+    fastGpuGkrEnabled = false;
+  }
+  const hw = hwThreads;
   const reqThreads = parseInt(params.get("threads") || "", 10);
   selectedThreads =
     Number.isFinite(reqThreads) && reqThreads >= 1 && reqThreads <= 64
       ? reqThreads
-      : Math.min(hw, 8);
+      : autoThreads;
   if (!self.crossOriginIsolated) selectedThreads = 1;
   populateThreadSelector(hw, selectedThreads);
 
   const reqBatch = parseInt(params.get("batch") || "", 10);
-  if (Number.isFinite(reqBatch) && reqBatch >= 1 && reqBatch <= 64) {
+  const hasExplicitBatch = Number.isFinite(reqBatch) && reqBatch >= 1 && reqBatch <= 128;
+  if (hasExplicitBatch) {
     batchTics = reqBatch;
     if (!Array.from(selBatch.options).some((o) => Number(o.value) === batchTics)) {
       const o = document.createElement("option");
@@ -2176,25 +2686,40 @@ async function main() {
   updatePoolUi();
 
   const tLoad0 = performance.now();
-  const [wasmBytes, doomElf, wadBytes, logicElf] = await Promise.all([
+  const [wasmBytes, doomElf, wadBytes, stdLogicElf, fastLogicElf] = await Promise.all([
     fetchBytes(WASM_BIN_URL),
     fetchBytes("./roms/doom_rv32i.elf"),
     fetchBytes("./roms/doom1.wad"),
     fetchBytes("./roms/doom_logic_rv32i.elf"),
+    fastGuestEnabled ? tryFetchBytes("./roms/doom_logic_fast_rv32i.elf") : Promise.resolve(null),
   ]);
   compiledWasmModule = await WebAssembly.compile(wasmBytes);
   await init({ module_or_path: compiledWasmModule });
-  logicElfBytes = logicElf;
+  stdLogicElfBytes = stdLogicElf;
+  fastLogicElfBytes = fastLogicElf;
+  fastGuestAvailable = Boolean(fastLogicElfBytes && fastLogicElfBytes.length > 0);
+  if (fastGuestEnabled && !fastGuestAvailable) {
+    console.warn("[zkdoom] doom_logic_fast_rv32i.elf unavailable (404/fetch error); falling back to doom_logic_rv32i.elf");
+    fastGuestEnabled = false;
+  }
+  const useFast = isFastGuestActive();
+  logicElfBytes = useFast ? fastLogicElfBytes : stdLogicElfBytes;
+  updateBatchOptionsForGuest(useFast, !hasExplicitBatch);
+  updatePoolUi();
 
   const tInit0 = performance.now();
   doom = new LigeritoVmDoom(doomElf, wadBytes);
   const initWallMs = performance.now() - tInit0;
   blit(doom);
 
-  // Boot prover worker in background so DOOM renders immediately instead of
-  // sitting on a black screen while Rayon workers & WebGPU initialize.
+  // Boot prover worker (and async verifier worker) in background so DOOM
+  // renders immediately instead of sitting on a black screen while Rayon workers & WebGPU initialize.
   const proverBootPromise = initProverWithFallback(selectedThreads);
+  const verifierBootPromise = (!benchMode && asyncVerifyEnabled)
+    ? spawnVerifierWorker(logicElfBytes)
+    : Promise.resolve(false);
   if (benchMode) await proverBootPromise;
+  else verifierBootPromise.catch(() => {});
   const loadMs = performance.now() - tLoad0;
 
   if (benchMode) {
@@ -2261,7 +2786,7 @@ async function main() {
       const benchRate = logInvRate;
       const runBenchProof = async (label, exp) => {
         try {
-          const res = await proveOneTic(FWD | RIGHT, exp, benchBatch, benchRate);
+          const res = await proveOneTic(FWD | RIGHT, exp, benchBatch, benchRate, false);
           const p = res.stats;
           updateProverHudFromStats(p, exp, res.totalWallMs);
           const tics = p.tics_proved || benchBatch;
@@ -2457,19 +2982,34 @@ async function main() {
         updatePoolUi();
 
         try {
-          const res = await proveOneTic(heldMask || 1, exp, nFrames, curRate);
+          const res = await proveOneTic(heldMask || 1, exp, nFrames, curRate, true);
           if (gen !== poolGen) continue;
           provingInFlight = false;
-          updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
-          const cycleMs = Math.max(performance.now() - tCycle0, 1);
-          const rawFps = (nFrames * 1000) / cycleMs;
-          if (heroGameFps) heroGameFps.textContent = rawFps.toFixed(rawFps >= 100 ? 0 : 1);
-          if (heroGameSub) {
-            heroGameSub.textContent = `raw ${nFrames}f · verify ${res.stats.verify_ms.toFixed(0)}ms`;
-            heroGameSub.className = "hud-sub ok";
+          if (res.asyncVerify && res.payload) {
+            dispatchAsyncVerify(res);
+            const cycleMs = Math.max(performance.now() - tCycle0, 1);
+            const rawFps = (nFrames * 1000) / cycleMs;
+            if (heroGameFps) heroGameFps.textContent = rawFps.toFixed(rawFps >= 100 ? 0 : 1);
+            if (heroGameSub) {
+              heroGameSub.textContent = lastAsyncVerifyMs > 0
+                ? `raw ${nFrames}f · ver ${lastAsyncVerifyMs.toFixed(0)}ms (async)`
+                : `raw ${nFrames}f · verifying async…`;
+              heroGameSub.className = "hud-sub ok";
+            }
+            statusEl.textContent =
+              `frame ${frameCount} · raw proved ${nFrames}f in ${fmtSecs(cycleMs)} (async verify queued: ${pendingVerifies})`;
+          } else {
+            updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+            const cycleMs = Math.max(performance.now() - tCycle0, 1);
+            const rawFps = (nFrames * 1000) / cycleMs;
+            if (heroGameFps) heroGameFps.textContent = rawFps.toFixed(rawFps >= 100 ? 0 : 1);
+            if (heroGameSub) {
+              heroGameSub.textContent = `raw ${nFrames}f · verify ${res.stats.verify_ms.toFixed(0)}ms`;
+              heroGameSub.className = "hud-sub ok";
+            }
+            statusEl.textContent =
+              `frame ${frameCount} · raw verified ${nFrames}f in ${fmtSecs(cycleMs)} (verify ${res.stats.verify_ms.toFixed(0)}ms)`;
           }
-          statusEl.textContent =
-            `frame ${frameCount} · raw verified ${nFrames}f in ${fmtSecs(cycleMs)} (verify ${res.stats.verify_ms.toFixed(0)}ms)`;
           updateCanvasHud();
         } catch (e) {
           if (gen !== poolGen) continue;
@@ -2503,10 +3043,14 @@ async function main() {
     proverBadge.className = "badge proving";
     updatePoolUi();
     try {
-      const res = await proveOneTic(heldMask || 1, experimental, curBatch, curRate);
+      const res = await proveOneTic(heldMask || 1, experimental, curBatch, curRate, true);
       if (gen !== poolGen) return;
       provingInFlight = false;
-      updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+      if (res.asyncVerify && res.payload) {
+        dispatchAsyncVerify(res);
+      } else {
+        updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+      }
     } catch (e) {
       if (gen !== poolGen) return;
       provingInFlight = false;
@@ -2580,7 +3124,7 @@ async function main() {
         provingInFlight = true;
         provingStartedAt = performance.now();
         updatePoolUi();
-        const rGpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate);
+        const rGpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate, false);
         provingInFlight = false;
         gpuWorked = Boolean(rGpu.stats && rGpu.stats.ok);
         updateProverHudFromStats(rGpu.stats, rGpu.experimental, rGpu.totalWallMs);
@@ -2592,7 +3136,7 @@ async function main() {
       provingInFlight = true;
       provingStartedAt = performance.now();
       updatePoolUi();
-      const rCpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate);
+      const rCpu = await proveOneTic(heldMask || 1, false, batchTics, logInvRate, false);
       provingInFlight = false;
       updateProverHudFromStats(rCpu.stats, rCpu.experimental, rCpu.totalWallMs);
 
@@ -2653,9 +3197,98 @@ async function main() {
   if (btnBeCpu) btnBeCpu.onclick = () => switchBackend(true);
   if (btnCompare) btnCompare.onclick = () => runCompareAB();
 
+  const applyThreadCount = async (wantRaw) => {
+    const want = Math.max(1, Math.floor(Number(wantRaw) || 1));
+    selectedThreads = want;
+    if (Array.from(selThreads.options).some((o) => Number(o.value) === want)) {
+      selThreads.value = String(want);
+    }
+    recentBatches.length = 0;
+    clearCompareStats();
+    updateBoostsUi();
+    try {
+      await spawnProverWorker(want);
+      if (continuousMode !== null) {
+        if (playbackMode === "raw") runRawCycle();
+        else kickProof(continuousMode === "100", true);
+      }
+    } catch (e) {
+      proverBadge.textContent = "pool err";
+      proverBadge.className = "badge oog";
+      proofEl.innerHTML = `<span class="err">failed to respawn ${want} CPU worker: ${String(e)}</span>`;
+      updatePoolUi();
+    }
+  };
+
+  const toggleFastGuest = async () => {
+    if (comparingAB) return;
+    const wantFast = !isFastGuestActive();
+    if (wantFast && !fastGuestAvailable) {
+      const fetched = await tryFetchBytes("./roms/doom_logic_fast_rv32i.elf");
+      if (!fetched || fetched.length === 0) {
+        console.warn("[zkdoom] doom_logic_fast_rv32i.elf still unavailable (404)");
+        fastGuestAvailable = false;
+        fastGuestEnabled = false;
+        updateBoostsUi();
+        return;
+      }
+      fastLogicElfBytes = fetched;
+      fastGuestAvailable = true;
+    }
+    fastGuestEnabled = wantFast;
+    const useFast = isFastGuestActive();
+    logicElfBytes = useFast ? fastLogicElfBytes : stdLogicElfBytes;
+    updateBatchOptionsForGuest(useFast, true);
+    recentBatches.length = 0;
+    verifiedCredits = 0;
+    clearCompareStats();
+    updatePoolUi();
+    try {
+      const bootTasks = [spawnProverWorker(selectedThreads)];
+      if (asyncVerifyEnabled) bootTasks.push(spawnVerifierWorker(logicElfBytes));
+      await Promise.all(bootTasks);
+      if (continuousMode !== null) {
+        if (playbackMode === "raw") runRawCycle();
+        else kickProof(continuousMode === "100", true);
+      }
+    } catch (e) {
+      proverBadge.textContent = "guest err";
+      proverBadge.className = "badge oog";
+      proofEl.innerHTML = `<span class="err">failed to switch guest ELF: ${String(e)}</span>`;
+      updatePoolUi();
+    }
+  };
+
+  if (btnOptFastGuest) {
+    btnOptFastGuest.onclick = () => toggleFastGuest();
+  }
+  if (btnOptAsyncVerify) {
+    btnOptAsyncVerify.onclick = async () => {
+      asyncVerifyEnabled = !asyncVerifyEnabled;
+      if (asyncVerifyEnabled && !verifierReady && !verifierBooting && logicElfBytes) {
+        spawnVerifierWorker(logicElfBytes).catch(() => {});
+      }
+      updatePoolUi();
+    };
+  }
+  if (btnOptRel100) {
+    btnOptRel100.onclick = () => setContinuousMode(continuousMode === "100" ? "128" : "100");
+  }
+  if (btnOptMaxCpu) {
+    btnOptMaxCpu.onclick = () => {
+      if (!self.crossOriginIsolated || hwThreads <= autoThreads || comparingAB) return;
+      const target = selectedThreads === hwThreads ? autoThreads : hwThreads;
+      applyThreadCount(target);
+    };
+  }
+  if (btnOptGpuGkr) {
+    btnOptGpuGkr.onclick = () => setFastGpuGkr(!fastGpuGkrEnabled);
+  }
+
   selBatch.onchange = () => {
-    batchTics = Math.max(1, parseInt(selBatch.value, 10) || 19);
-    if (batchTics >= 20 && logInvRate > 1) {
+    batchTics = Math.max(1, parseInt(selBatch.value, 10) || (isFastGuestActive() ? FAST_GUEST_4K_FRAMES : 19));
+    const max4k = isFastGuestActive() ? FAST_GUEST_4K_FRAMES : 19;
+    if (batchTics > max4k && logInvRate > 1) {
       logInvRate = 1;
       selRate.value = "1";
     } else if (batchTics >= 10 && logInvRate === 3) {
@@ -2670,36 +3303,20 @@ async function main() {
 
   selRate.onchange = () => {
     logInvRate = Math.max(1, Math.min(3, parseInt(selRate.value, 10) || 1));
+    const max4k = isFastGuestActive() ? FAST_GUEST_4K_FRAMES : 19;
     if (logInvRate === 3 && batchTics > 9) {
       batchTics = 9;
       selBatch.value = "9";
-    } else if (logInvRate === 2 && batchTics > 19) {
-      batchTics = 19;
-      selBatch.value = "19";
+    } else if (logInvRate === 2 && batchTics > max4k) {
+      batchTics = max4k;
+      selBatch.value = String(max4k);
     }
     recentBatches.length = 0;
     clearCompareStats();
     updatePoolUi();
   };
 
-  selThreads.onchange = async () => {
-    const want = Math.max(1, parseInt(selThreads.value, 10) || 1);
-    selectedThreads = want;
-    recentBatches.length = 0;
-    clearCompareStats();
-    try {
-      await spawnProverWorker(want);
-      if (continuousMode !== null) {
-        if (playbackMode === "raw") runRawCycle();
-        else kickProof(continuousMode === "100", true);
-      }
-    } catch (e) {
-      proverBadge.textContent = "pool err";
-      proverBadge.className = "badge oog";
-      proofEl.innerHTML = `<span class="err">failed to respawn ${want} CPU worker: ${String(e)}</span>`;
-      updatePoolUi();
-    }
-  };
+  selThreads.onchange = () => applyThreadCount(selThreads.value);
 
   setInterval(() => {
     if (provingInFlight) {
