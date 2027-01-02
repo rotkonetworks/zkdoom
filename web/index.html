@@ -283,6 +283,28 @@
   }
   .batch-inline select { width: auto; min-width: 58px; padding: 6px 6px; }
 
+  /* Collapsed gas meter summary badge alignment */
+  details.gas-drawer > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  details.gas-drawer > summary .gas-sum-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  details.gas-drawer > summary .gas-sum-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  details.adv-drawer.gas-drawer > summary::after { content: none; }
+  details.gas-drawer > summary .gas-chev { font-size: 12px; color: var(--fg-dim); }
+  details.gas-drawer[open] > summary .gas-chev::before { content: "−"; }
+  details.gas-drawer:not([open]) > summary .gas-chev::before { content: "+"; }
+
   /* Sync hint under Playback toggle */
   .sync-hint {
     font-family: var(--mono);
@@ -1044,14 +1066,14 @@
           <div id="hero-proved-sub" class="hud-sub">starting prover…</div>
         </div>
         <div class="doom-hud-cell">
+          <div class="hud-k">Game Latency</div>
+          <div id="hero-latency" class="hud-v">—</div>
+          <div id="hero-latency-sub" class="hud-sub">prove + verify finality</div>
+        </div>
+        <div class="doom-hud-cell">
           <div class="hud-k">Prover</div>
           <div id="hero-state" class="hud-v state-text warn"><i id="hero-state-dot" class="state-dot boot"></i><span id="hero-state-label">BOOTING…</span></div>
           <div id="hero-state-sub" class="hud-sub">loading assets…</div>
-        </div>
-        <div class="doom-hud-cell">
-          <div class="hud-k">WebGPU vs CPU</div>
-          <div id="hero-speedup" class="hud-v state-text muted">UNMEASURED</div>
-          <div id="hero-speedup-sub" class="hud-sub">click Compare A/B</div>
         </div>
       </div>
 
@@ -1102,24 +1124,28 @@
 
         <div class="prover-main-row">
           <button id="btn-prover-toggle" class="active-green" type="button">Pause Prover</button>
-          <label class="batch-inline"><span class="lbl">Batch</span>
-            <select id="sel-batch">
-              <option value="1">1t</option>
-              <option value="4">4t</option>
-              <option value="6" selected>6t</option>
-              <option value="12">12t</option>
-            </select>
-          </label>
+        </div>
+
+        <div class="ctrl-grid-row" style="margin-bottom:8px; flex-wrap:nowrap;">
+          <span class="ctrl-label" style="white-space:nowrap;">Frames / proof</span>
+          <select id="sel-batch" style="width:auto; min-width:0; max-width:190px;">
+            <option value="1">1 frame (low lat)</option>
+            <option value="4">4 frames (1K cyc)</option>
+            <option value="9">9 frames (2K cyc)</option>
+            <option value="19" selected>19 frames (max pFPS)</option>
+            <option value="35">35 frames (1s · 8K)</option>
+          </select>
         </div>
 
         <div class="ctrl-grid-row" style="margin-bottom:4px;">
           <span class="ctrl-label">Playback</span>
           <div class="seg-group">
             <button id="btn-sync-free" class="active" title="Play DOOM at 35 FPS while proving batches in background">Free-run</button>
-            <button id="btn-sync-lock" title="Advance DOOM frames only when backed by verified proofs">Lockstep ✓</button>
+            <button id="btn-sync-lock" title="Smooth playback paced by verified proof credits">Lockstep ✓</button>
+            <button id="btn-sync-raw" title="Pure synchronous loop: advance frames → prove → verify → repeat">Raw</button>
           </div>
         </div>
-        <div id="sync-hint" class="sync-hint">Free-run: playable 35 FPS (prover runs async at Proved FPS)</div>
+        <div id="sync-hint" class="sync-hint">Free-run: playable 35 FPS preview (prover runs async)</div>
 
         <div class="cmp-wrap">
           <div class="cmp-grid">
@@ -1160,18 +1186,19 @@
                 <select id="sel-rate">
                   <option value="1" selected>1/2</option>
                   <option value="2">1/4</option>
-                  <option value="3">1/8 (≤6t)</option>
+                  <option value="3">1/8 (≤9 frames)</option>
                 </select>
               </label>
-              <label class="param-field"><span class="lbl">CPU Threads</span>
+              <label class="param-field"><span class="lbl">CPU workers</span>
                 <select id="sel-threads"></select>
               </label>
             </div>
+            <div class="sync-hint" style="margin-top:6px;">GPU shaders use all GPU cores automatically; CPU workers run R1CS + verify.</div>
 
             <dl class="kv">
               <dt>Proved rate</dt><dd id="p-fps">—</dd>
               <dt>Prove / verify</dt><dd id="p-times">—</dd>
-              <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
+              <dt>Verified</dt><dd id="p-count">0 proofs · 0 frames</dd>
               <dt>Throughput</dt><dd id="p-cps">—</dd>
               <dt>Proof size</dt><dd id="p-size">—</dd>
               <dt>Pool / sync</dt><dd id="p-pool">—</dd>
@@ -1183,34 +1210,38 @@
       </section>
 
       <section id="gas-panel" class="card">
-        <div class="sec-head">
-          <span class="eyebrow">RV32IM gas meter</span>
-          <span id="gas-badge" class="badge ok">ok</span>
-        </div>
-        <div class="bar-track">
-          <div id="bar-alu" class="bar-seg seg-alu" style="width:0%"></div>
-          <div id="bar-br" class="bar-seg seg-br" style="width:0%"></div>
-          <div id="bar-ram" class="bar-seg seg-ram" style="width:0%"></div>
-          <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
-        </div>
-        <div class="legend">
-          <span id="leg-alu"><i class="dot" style="background:var(--pos)"></i>ALU 0%</span>
-          <span id="leg-br"><i class="dot" style="background:var(--warn)"></i>BR 0%</span>
-          <span id="leg-ram"><i class="dot" style="background:var(--err)"></i>RAM 0%</span>
-          <span id="leg-md"><i class="dot" style="background:var(--cyan)"></i>M 0%</span>
-          <span id="leg-scale">auto</span>
-        </div>
-        <div class="spark-wrap">
-          <canvas id="gas-sparkline" width="360" height="36"></canvas>
-        </div>
-        <div class="gas-stats">
-          <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
-          <div><div class="gs-k">Total</div><div id="m-total-gas" class="gs-v">0</div></div>
-          <div><div class="gs-k">Peak</div><div id="m-peak-gas" class="gs-v">0</div></div>
-          <div><div class="gs-k">Mgas/s</div><div id="m-mgas-s" class="gs-v">0.0</div></div>
-          <div><div class="gs-k">g/cyc</div><div id="m-gpc" class="gs-v">0.000</div></div>
-          <div><div class="gs-k">Render</div><div id="m-fps" class="gs-v">0.0 / 0.0ms</div></div>
-        </div>
+        <details class="adv-drawer gas-drawer" style="margin-top:0; border-top:0; padding-top:0;">
+          <summary>
+            <span class="gas-sum-left"><span class="eyebrow">RV32IM gas meter</span></span>
+            <span class="gas-sum-right"><span id="gas-badge" class="badge ok">ok</span><span class="gas-chev"></span></span>
+          </summary>
+          <div class="adv-body">
+            <div class="bar-track">
+              <div id="bar-alu" class="bar-seg seg-alu" style="width:0%"></div>
+              <div id="bar-br" class="bar-seg seg-br" style="width:0%"></div>
+              <div id="bar-ram" class="bar-seg seg-ram" style="width:0%"></div>
+              <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
+            </div>
+            <div class="legend">
+              <span id="leg-alu"><i class="dot" style="background:var(--pos)"></i>ALU 0%</span>
+              <span id="leg-br"><i class="dot" style="background:var(--warn)"></i>BR 0%</span>
+              <span id="leg-ram"><i class="dot" style="background:var(--err)"></i>RAM 0%</span>
+              <span id="leg-md"><i class="dot" style="background:var(--cyan)"></i>M 0%</span>
+              <span id="leg-scale">auto</span>
+            </div>
+            <div class="spark-wrap">
+              <canvas id="gas-sparkline" width="360" height="36"></canvas>
+            </div>
+            <div class="gas-stats">
+              <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
+              <div><div class="gs-k">Total</div><div id="m-total-gas" class="gs-v">0</div></div>
+              <div><div class="gs-k">Peak</div><div id="m-peak-gas" class="gs-v">0</div></div>
+              <div><div class="gs-k">Mgas/s</div><div id="m-mgas-s" class="gs-v">0.0</div></div>
+              <div><div class="gs-k">g/cyc</div><div id="m-gpc" class="gs-v">0.000</div></div>
+              <div><div class="gs-k">Render</div><div id="m-fps" class="gs-v">0.0 / 0.0ms</div></div>
+            </div>
+          </div>
+        </details>
       </section>
     </aside>
   </div>
@@ -1231,12 +1262,12 @@
       <article class="spec-card">
         <div class="spec-num">03 / Admission policy</div>
         <h2>Soundness parameters</h2>
-        <p><code>Rel128</code> enforces ≥128-bit query soundness (12-bit Fiat-Shamir grinding, 6 effective bits) and ≥108-bit proximity gap. Rate <code>1/2</code> admits up to <code>12t</code> (<code>log=21</code>); rate <code>1/8</code> up to <code>6t</code> (<code>log=20</code>). <code>Rel100</code> enforces ≥100-bit queries.</p>
+        <p><code>Rel128</code> enforces ≥128-bit query soundness (12-bit Fiat-Shamir grinding, 6 effective bits) and ≥108-bit proximity gap. Rate <code>1/2</code> admits up to <code>35 frames</code> (<code>log=22</code>, with <code>19 frames</code> optimal at <code>log=21</code>); rate <code>1/8</code> up to <code>9 frames</code> (<code>log=20</code>). <code>Rel100</code> enforces ≥100-bit queries.</p>
       </article>
       <article class="spec-card">
-        <div class="spec-num">04 / Lockstep &amp; controls</div>
+        <div class="spec-num">04 / Playback &amp; controls</div>
         <h2>Verified playback</h2>
-        <p>Lockstep paces DOOM strictly from verified tic credits so frames never outrun proof verification; switch to <code>Free-run</code> to decouple. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</p>
+        <p><code>Free-run</code> previews DOOM at 35 FPS while proving async; <code>Lockstep</code> paces playback from verified proof credits; <code>Raw</code> runs a strict synchronous <code>frames → prove → verify → repeat</code> loop. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</p>
       </article>
     </div>
   </section>
@@ -1266,6 +1297,8 @@ const heroGameFps = document.getElementById("hero-game-fps");
 const heroGameSub = document.getElementById("hero-game-sub");
 const heroProvedFps = document.getElementById("hero-proved-fps");
 const heroProvedSub = document.getElementById("hero-proved-sub");
+const heroLatency = document.getElementById("hero-latency");
+const heroLatencySub = document.getElementById("hero-latency-sub");
 const heroState = document.getElementById("hero-state");
 const heroStateDot = document.getElementById("hero-state-dot");
 const heroStateLabel = document.getElementById("hero-state-label");
@@ -1294,6 +1327,7 @@ const btnCont128 = document.getElementById("btn-cont-128");
 const btnProveOnce = document.getElementById("btn-prove-once");
 const btnSyncFree = document.getElementById("btn-sync-free");
 const btnSyncLock = document.getElementById("btn-sync-lock");
+const btnSyncRaw = document.getElementById("btn-sync-raw");
 const syncHint = document.getElementById("sync-hint");
 const selBatch = document.getElementById("sel-batch");
 const selRate = document.getElementById("sel-rate");
@@ -1371,11 +1405,15 @@ let lastFrameTs = 0;
 let lastFrameDtMs = 0;
 const recentFrameDeltas = [];
 let continuousMode = "128"; // null | "100" | "128"
-let lockstepMode = false;
-let batchTics = 6;
+let playbackMode = "free"; // "free" | "lockstep" | "raw"
+let rawLoopActive = false;
+let batchTics = 19;
 let logInvRate = 1; // 1 = 1/2, 2 = 1/4, 3 = 1/8
 let verifiedCredits = 0;
 let rollingProvedFps = 0;
+let lastProveMs = 0;
+let lastVerifyMs = 0;
+let lastWallMs = 0;
 let proofsOk = 0;
 let proofsTotal = 0;
 let ticsOk = 0;
@@ -1582,23 +1620,29 @@ function updateCompareUi() {
     if (proverAdapterName) cmpCardGpu.title = proverAdapterName;
   }
   if (cmpGpuAdapter) {
-    cmpGpuAdapter.textContent = proverAdapterName
-      ? `GPU: ${proverAdapterName}`
-      : (disableWebGpu ? "GPU: disabled (CPU mode)" : (proverWebGpuError ? "GPU: unavailable (CPU fallback)" : "detecting GPU adapter…"));
+    if (proverAdapterName === "BrowserWebGpu (Other)") {
+      cmpGpuAdapter.textContent = "WebGPU active (browser masks GPU model)";
+    } else if (proverAdapterName) {
+      cmpGpuAdapter.textContent = `GPU: ${proverAdapterName}`;
+    } else {
+      cmpGpuAdapter.textContent = disableWebGpu
+        ? "GPU: disabled (CPU mode)"
+        : (proverWebGpuError ? "GPU: unavailable (CPU fallback)" : "detecting GPU adapter…");
+    }
   }
   if (cmpCardCpu) cmpCardCpu.className = isCpu ? "cmp-cell active-cpu" : "cmp-cell";
   if (cmpGpuTag) cmpGpuTag.textContent = isGpu ? "ACTIVE" : "";
   if (cmpCpuTag) cmpCpuTag.textContent = isCpu ? "ACTIVE" : "";
 
   if (cmpGpuMs) cmpGpuMs.textContent = g ? fmtSecs(g.proveMs) : "—";
-  if (cmpGpuSub) cmpGpuSub.textContent = g ? `${g.verifyMs.toFixed(0)}ms verify · ${g.fps.toFixed(2)} pFPS` : "not run yet";
+  if (cmpGpuSub) cmpGpuSub.textContent = g ? `${g.verifyMs.toFixed(0)}ms ver · ${g.fps.toFixed(2)} pFPS` : "not run yet";
   if (cmpCpuMs) cmpCpuMs.textContent = c ? fmtSecs(c.proveMs) : "—";
-  if (cmpCpuSub) cmpCpuSub.textContent = c ? `${c.verifyMs.toFixed(0)}ms verify · ${c.fps.toFixed(2)} pFPS` : "not run yet";
+  if (cmpCpuSub) cmpCpuSub.textContent = c ? `${c.verifyMs.toFixed(0)}ms ver · ${c.fps.toFixed(2)} pFPS` : "not run yet";
 
   if (g && c && g.proveMs > 0 && c.proveMs > 0) {
     const ratio = c.proveMs / g.proveMs;
     const diffMs = Math.round(g.proveMs - c.proveMs);
-    const spec = `${batchTics}t 1/${1 << logInvRate} ${activeThreads}T`;
+    const spec = `${batchTics}f · 1/${1 << logInvRate} · ${activeThreads} CPU`;
     if (ratio >= 1.03) {
       const txt = `WebGPU is ${ratio.toFixed(2)}× faster (${diffMs} ms) · ${spec}`;
       if (cmpVerdict) { cmpVerdict.textContent = txt; cmpVerdict.className = "ok"; }
@@ -1634,12 +1678,22 @@ function updateCanvasHud() {
     ? 1000 / Math.max(recentFrameDeltas.reduce((a, b) => a + b, 0) / recentFrameDeltas.length, 0.1)
     : 0;
   const beClass = proverBackend === "webgpu" ? "hud-gpu" : "hud-cpu";
+  const verifyTail = lastVerifyMs > 0 ? ` · verify ${lastVerifyMs.toFixed(0)}ms` : "";
+  if (playbackMode === "raw") {
+    const rawTxt = (workerBooting || !workerReady)
+      ? "BOOTING"
+      : `${proverBackend.toUpperCase()}${verifyTail}`;
+    canvasHud.innerHTML =
+      `<span class="hud-gpu">${rollingProvedFps > 0 ? rollingProvedFps.toFixed(1) : "…"} FPS (RAW ${batchTics}f→prove→verify)</span> ` +
+      `<span class="hud-dim">|</span> <span class="${(workerBooting || !workerReady) ? "hud-dim" : beClass}">${rawTxt}</span>`;
+    return;
+  }
   const provedTxt = (workerBooting || !workerReady)
     ? "BOOTING"
     : (provingInFlight || continuousMode !== null)
-      ? `PROVED ${rollingProvedFps > 0 ? rollingProvedFps.toFixed(2) + " FPS" : "…"} · ${proverBackend.toUpperCase()}`
+      ? `PROVED ${rollingProvedFps > 0 ? rollingProvedFps.toFixed(2) + " FPS" : "…"} · ${proverBackend.toUpperCase()}${verifyTail}`
       : `PAUSED · ${proverBackend.toUpperCase()}`;
-  const modeTxt = lockstepMode
+  const modeTxt = playbackMode === "lockstep"
     ? `<span class="hud-gpu">${realFps.toFixed(1)} FPS (LOCKSTEP ✓)</span>`
     : `${realFps.toFixed(0)} FPS <span class="hud-dim">(free-run)</span>`;
   canvasHud.innerHTML =
@@ -1649,9 +1703,13 @@ function updateCanvasHud() {
 
 function updatePoolUi() {
   const modeTag = self.crossOriginIsolated
-    ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
-    : "1T";
-  const syncTag = lockstepMode ? `lockstep (${verifiedCredits})` : "free-run";
+    ? (useMainThreadFallback ? `${activeThreads} CPU main` : `${activeThreads} CPU`)
+    : "1 CPU";
+  const syncTag = playbackMode === "raw"
+    ? `raw (${batchTics}f)`
+    : playbackMode === "lockstep"
+      ? `lockstep (${verifiedCredits})`
+      : "free-run";
   pPool.textContent = `${modeTag} · ${syncTag}`;
   const booting = workerBooting || !workerReady;
 
@@ -1687,12 +1745,12 @@ function updatePoolUi() {
       heroState.className = isGpu ? "hud-v state-text ok" : "hud-v state-text cyan";
       heroStateLabel.textContent = `PROVING · ${isGpu ? "WEBGPU" : "CPU"}`;
       const elapsed = provingInFlight ? `${((performance.now() - provingStartedAt) / 1000).toFixed(1)}s` : "starting…";
-      heroStateSub.textContent = `proof #${proofsTotal + 1} · ${elapsed} · ${modeTag}`;
+      heroStateSub.textContent = `proof #${proofsTotal + 1} · ${elapsed}`;
     } else {
       heroStateDot.className = "state-dot paused";
       heroState.className = "hud-v state-text muted";
       heroStateLabel.textContent = `PAUSED · ${proverBackend.toUpperCase()}`;
-      heroStateSub.textContent = `${proofsOk} proofs verified · ${modeTag}`;
+      heroStateSub.textContent = `${proofsOk} proofs verified`;
     }
   }
   if (btnBeWebGpu && btnBeCpu) {
@@ -1712,21 +1770,31 @@ function updatePoolUi() {
     }
     btnProverToggle.disabled = comparingAB;
   }
-  if (btnSyncFree && btnSyncLock) {
-    btnSyncFree.classList.toggle("active", !lockstepMode);
-    btnSyncLock.classList.toggle("active-green", lockstepMode);
+  if (btnSyncFree && btnSyncLock && btnSyncRaw) {
+    btnSyncFree.classList.toggle("active", playbackMode === "free");
+    btnSyncLock.classList.toggle("active-green", playbackMode === "lockstep");
+    btnSyncRaw.classList.toggle("active-green", playbackMode === "raw");
   }
   if (syncHint) {
-    if (lockstepMode) {
+    if (playbackMode === "raw") {
       syncHint.textContent = continuousMode !== null
-        ? "Lockstep: DOOM frames strictly paced by verified proof credits"
+        ? "Raw: synchronous frames → prove → verify → repeat"
+        : "Raw armed — click Start Prover to run frames → prove → verify";
+    } else if (playbackMode === "lockstep") {
+      syncHint.textContent = continuousMode !== null
+        ? "Lockstep: smooth playback paced by verified proof credits"
         : "Lockstep armed — start prover to pace frames by verified proofs";
     } else {
-      syncHint.textContent = "Free-run: playable 35 FPS (prover runs async at Proved FPS)";
+      syncHint.textContent = "Free-run: playable 35 FPS preview (prover runs async)";
     }
   }
   if (heroGameSub) {
-    if (lockstepMode) {
+    if (playbackMode === "raw") {
+      heroGameSub.textContent = lastVerifyMs > 0
+        ? `raw ${batchTics}f · verify ${lastVerifyMs.toFixed(0)}ms`
+        : `raw ${batchTics}f → prove → verify`;
+      heroGameSub.className = "hud-sub ok";
+    } else if (playbackMode === "lockstep") {
       heroGameSub.textContent = `${lastFrameDtMs > 0 ? lastFrameDtMs.toFixed(1) + " ms/tic · " : ""}verified lockstep (${verifiedCredits} cr)`;
       heroGameSub.className = "hud-sub ok";
     } else if (lastFrameDtMs > 0) {
@@ -1751,12 +1819,30 @@ function updateProverHudFromStats(s, experimental, totalWallMs) {
     ticsOk += tics;
     verifiedCredits = Math.min(verifiedCredits + tics, batchTics * 2);
   }
-  recentBatches.push({ tics, wallMs: wall, cycles: s.cycles, padded: s.num_cycles_padded });
+  recentBatches.push({
+    tics,
+    wallMs: wall,
+    proveMs: s.prove_ms,
+    verifyMs: s.verify_ms,
+    cycles: s.cycles,
+    padded: s.num_cycles_padded,
+  });
   if (recentBatches.length > 5) recentBatches.shift();
   const sumTics = recentBatches.reduce((a, b) => a + b.tics, 0);
   const sumWall = recentBatches.reduce((a, b) => a + b.wallMs, 0);
+  const sumProve = recentBatches.reduce((a, b) => a + b.proveMs, 0);
+  const sumVerify = recentBatches.reduce((a, b) => a + b.verifyMs, 0);
   const sumCyc = recentBatches.reduce((a, b) => a + b.cycles, 0);
   const sumPad = recentBatches.reduce((a, b) => a + b.padded, 0);
+  const avgTics = sumTics / recentBatches.length;
+  const avgWall = sumWall / recentBatches.length;
+  const avgProve = sumProve / recentBatches.length;
+  const avgVerify = sumVerify / recentBatches.length;
+  const verifyPerFrame = avgVerify / Math.max(avgTics, 1);
+
+  lastProveMs = s.prove_ms;
+  lastVerifyMs = s.verify_ms;
+  lastWallMs = wall;
 
   const instFps = (tics * 1000) / wall;
   const avgFps = (sumTics * 1000) / Math.max(sumWall, 0.1);
@@ -1767,16 +1853,23 @@ function updateProverHudFromStats(s, experimental, totalWallMs) {
 
   pFps.textContent = `${instFps.toFixed(2)} fps (avg ${avgFps.toFixed(2)})`;
   pTimes.textContent = `${s.prove_ms.toFixed(0)}ms / ${s.verify_ms.toFixed(0)}ms`;
-  pCount.textContent = `${proofsOk} / ${ticsOk}t`;
+  pCount.textContent = `${proofsOk} proofs · ${ticsOk} frames`;
   pCps.textContent = `${realCps.toFixed(0)} cyc/s (${padCps.toFixed(0)} pad)`;
-  pSize.textContent = `${kb.toFixed(1)} KiB (${(kb / tics).toFixed(1)}K/t · 1/${rateDenom})`;
+  pSize.textContent = `${kb.toFixed(1)} KiB (${(kb / tics).toFixed(1)} KiB/f · 1/${rateDenom})`;
 
   if (heroProvedFps) {
     heroProvedFps.textContent = instFps.toFixed(2);
     heroProvedFps.className = s.ok ? (proverBackend === "webgpu" ? "hud-v ok" : "hud-v cyan") : "hud-v warn";
   }
   if (heroProvedSub) {
-    heroProvedSub.textContent = `${fmtSecs(s.prove_ms)} prove · ${s.verify_ms.toFixed(0)}ms verify`;
+    heroProvedSub.textContent = `${tics} frames/proof · avg ${avgFps.toFixed(2)} FPS`;
+  }
+  if (heroLatency) {
+    heroLatency.textContent = fmtSecs(avgWall);
+    heroLatency.className = s.ok ? "hud-v ok" : "hud-v warn";
+  }
+  if (heroLatencySub) {
+    heroLatencySub.textContent = `prove ${fmtSecs(avgProve)} · verify ${avgVerify.toFixed(0)}ms (${verifyPerFrame.toFixed(0)}ms/f)`;
   }
   if (s.ok) {
     cmpStats[proverBackend] = {
@@ -1797,7 +1890,7 @@ function updateProverHudFromStats(s, experimental, totalWallMs) {
   const hashHex = "0x" + (s.state_hash >>> 0).toString(16).padStart(8, "0");
   proofEl.innerHTML =
     `<span class="${s.ok ? "ok" : "err"}">ok=${s.ok}</span> · ` +
-    `${experimental ? "rel100" : "rel128"} · ${tics}t @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used}\n` +
+    `${experimental ? "rel100" : "rel128"} · ${tics} frames @ 1/${rateDenom} · ${s.cycles}/${s.num_cycles_padded} cyc · gas=${s.gas_used}\n` +
     `hash=${hashHex} · pos=(${s.px},${s.py}) ang=${s.angle} ammo=${s.ammo} kills=${s.kills}`;
 }
 
@@ -1816,10 +1909,10 @@ function spawnProverWorker(threads) {
   provingInFlight = false;
   workerReady = false;
   workerBooting = true;
-  bootStage = `booting (${threads}T)…`;
+  bootStage = `booting (${threads} CPU)…`;
   useMainThreadFallback = false;
   activeThreads = threads;
-  proverBadge.textContent = `boot ${threads}T`;
+  proverBadge.textContent = `boot ${threads} CPU`;
   proverBadge.className = "badge proving";
   updatePoolUi();
 
@@ -1844,7 +1937,7 @@ function spawnProverWorker(threads) {
       settled = true;
       workerBooting = false;
       try { w.terminate(); } catch (_) {}
-      reject(new Error(`prover worker boot timeout (20s) for ${threads}T`));
+      reject(new Error(`prover worker boot timeout (20s) for ${threads} CPU`));
     }, 20000);
 
     w.onmessage = (ev) => {
@@ -1864,15 +1957,15 @@ function spawnProverWorker(threads) {
         proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
         proverAdapterName = msg.adapterName || null;
         proverWebGpuError = msg.webgpuError || null;
-        proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
+        proverBadge.textContent = `ready ${activeThreads} CPU ${proverBackend}`;
         proverBadge.className = "badge ok";
         if (proverBackend === "webgpu") {
           const adTxt = proverAdapterName ? ` · ${proverAdapterName}` : "";
-          proofEl.innerHTML = `<span class="ok">worker ready</span> · WebGPU${adTxt} (${activeThreads}T rayon)`;
+          proofEl.innerHTML = `<span class="ok">worker ready</span> · WebGPU${adTxt} (${activeThreads} CPU workers)`;
         } else if (proverWebGpuError) {
-          proofEl.innerHTML = `<span class="warn">worker ready (${activeThreads}T CPU fallback)</span> · ${proverWebGpuError}`;
+          proofEl.innerHTML = `<span class="warn">worker ready (${activeThreads} CPU fallback)</span> · ${proverWebGpuError}`;
         } else {
-          proofEl.textContent = `worker ready (${activeThreads}T rayon, CPU)`;
+          proofEl.textContent = `worker ready (${activeThreads} CPU workers)`;
         }
         updatePoolUi();
         if (!settled) { settled = true; resolve(activeThreads); }
@@ -1967,9 +2060,9 @@ async function initProverWithFallback(threads) {
     activeThreads = mainThreads;
     workerReady = true;
     workerBooting = false;
-    proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
+    proverBadge.textContent = `ready ${activeThreads} CPU ${proverBackend}`;
     proverBadge.className = "badge ok";
-    proofEl.innerHTML = `<span class="warn">main-thread fallback (${activeThreads}T, ${proverBackend}): ${String(err)}</span>`;
+    proofEl.innerHTML = `<span class="warn">main-thread fallback (${activeThreads} CPU, ${proverBackend}): ${String(err)}</span>`;
     updatePoolUi();
     return activeThreads;
   }
@@ -2052,7 +2145,7 @@ async function main() {
     if (!Array.from(selBatch.options).some((o) => Number(o.value) === batchTics)) {
       const o = document.createElement("option");
       o.value = String(batchTics);
-      o.textContent = `${batchTics}t`;
+      o.textContent = `${batchTics} frames`;
       selBatch.appendChild(o);
     }
     selBatch.value = String(batchTics);
@@ -2069,11 +2162,16 @@ async function main() {
   } else if (reqProve === "100" || reqProve === "128") {
     continuousMode = reqProve;
   }
-  const reqLockstep = params.get("lockstep");
-  if (reqLockstep === "0" || reqLockstep === "false") {
-    lockstepMode = false;
-  } else if (reqLockstep === "1" || reqLockstep === "true") {
-    lockstepMode = true;
+  const reqMode = params.get("mode");
+  if (reqMode === "raw" || reqMode === "lockstep" || reqMode === "free") {
+    playbackMode = reqMode;
+  } else {
+    const reqLockstep = params.get("lockstep");
+    if (reqLockstep === "0" || reqLockstep === "false") {
+      playbackMode = "free";
+    } else if (reqLockstep === "1" || reqLockstep === "true") {
+      playbackMode = "lockstep";
+    }
   }
   updatePoolUi();
 
@@ -2301,7 +2399,12 @@ async function main() {
       : 0;
     if (heroGameFps) heroGameFps.textContent = realFps > 0 ? realFps.toFixed(realFps >= 100 ? 0 : 1) : "—";
     if (heroGameSub) {
-      if (lockstepMode) {
+      if (playbackMode === "raw") {
+        heroGameSub.textContent = lastVerifyMs > 0
+          ? `raw ${batchTics}f · verify ${lastVerifyMs.toFixed(0)}ms`
+          : `raw ${batchTics}f → prove → verify`;
+        heroGameSub.className = "hud-sub ok";
+      } else if (playbackMode === "lockstep") {
         heroGameSub.textContent = `${dt.toFixed(1)} ms/tic · verified lockstep (${verifiedCredits} cr)`;
         heroGameSub.className = "hud-sub ok";
       } else {
@@ -2319,7 +2422,77 @@ async function main() {
     return dt;
   };
 
+  const runRawCycle = async () => {
+    if (rawLoopActive) return;
+    rawLoopActive = true;
+    try {
+      while (playbackMode === "raw" && continuousMode !== null) {
+        if (!workerReady || workerBooting || comparingAB || provingInFlight) {
+          await new Promise((r) => setTimeout(r, 80));
+          continue;
+        }
+        const gen = poolGen;
+        const tCycle0 = performance.now();
+        const nFrames = batchTics;
+        const curRate = logInvRate;
+        const exp = continuousMode === "100";
+
+        for (let i = 0; i < nFrames; i++) {
+          if (playbackMode !== "raw" || continuousMode === null || gen !== poolGen) break;
+          const dt = stepDoomOnce(` · raw ${i + 1}/${nFrames}`);
+          if (!uncapped) {
+            const waitMs = Math.max(0, (1000 / 35) - dt);
+            await new Promise((r) => setTimeout(r, waitMs));
+          } else if (i + 1 < nFrames) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        if (playbackMode !== "raw" || continuousMode === null || gen !== poolGen) continue;
+
+        provingInFlight = true;
+        provingStartedAt = performance.now();
+        proverBadge.textContent = `raw #${proofsTotal + 1}`;
+        proverBadge.className = "badge proving";
+        statusEl.textContent = `frame ${frameCount} · raw — proving ${nFrames} frames…`;
+        updatePoolUi();
+
+        try {
+          const res = await proveOneTic(heldMask || 1, exp, nFrames, curRate);
+          if (gen !== poolGen) continue;
+          provingInFlight = false;
+          updateProverHudFromStats(res.stats, res.experimental, res.totalWallMs);
+          const cycleMs = Math.max(performance.now() - tCycle0, 1);
+          const rawFps = (nFrames * 1000) / cycleMs;
+          if (heroGameFps) heroGameFps.textContent = rawFps.toFixed(rawFps >= 100 ? 0 : 1);
+          if (heroGameSub) {
+            heroGameSub.textContent = `raw ${nFrames}f · verify ${res.stats.verify_ms.toFixed(0)}ms`;
+            heroGameSub.className = "hud-sub ok";
+          }
+          statusEl.textContent =
+            `frame ${frameCount} · raw verified ${nFrames}f in ${fmtSecs(cycleMs)} (verify ${res.stats.verify_ms.toFixed(0)}ms)`;
+          updateCanvasHud();
+        } catch (e) {
+          if (gen !== poolGen) continue;
+          provingInFlight = false;
+          if (String(e) !== "prover worker restarted") {
+            proverBadge.textContent = "error";
+            proverBadge.className = "badge oog";
+            proofEl.innerHTML = `<span class="err">${String(e)}</span>`;
+            updatePoolUi();
+            await new Promise((r) => setTimeout(r, 500));
+          }
+        }
+      }
+    } finally {
+      rawLoopActive = false;
+      if (playbackMode !== "raw" && continuousMode !== null && workerReady && !workerBooting && !provingInFlight && !comparingAB) {
+        setTimeout(() => kickProof(continuousMode === "100", true), 0);
+      }
+    }
+  };
+
   const kickProof = async (experimental, fromContinuous) => {
+    if (playbackMode === "raw" && fromContinuous) return;
     if (provingInFlight || !workerReady || workerBooting) return;
     const gen = poolGen;
     provingInFlight = true;
@@ -2345,7 +2518,11 @@ async function main() {
       updatePoolUi();
     }
     if (gen === poolGen && fromContinuous && continuousMode !== null && workerReady && !workerBooting) {
-      setTimeout(() => kickProof(continuousMode === "100", true), 0);
+      if (playbackMode === "raw") {
+        setTimeout(() => runRawCycle(), 0);
+      } else {
+        setTimeout(() => kickProof(continuousMode === "100", true), 0);
+      }
     }
   };
 
@@ -2353,7 +2530,11 @@ async function main() {
     continuousMode = mode;
     updatePoolUi();
     if (mode !== null) {
-      kickProof(mode === "100", true);
+      if (playbackMode === "raw") {
+        runRawCycle();
+      } else {
+        kickProof(mode === "100", true);
+      }
     } else if (!provingInFlight && workerReady) {
       proverBadge.textContent = "paused";
       proverBadge.className = "badge";
@@ -2369,7 +2550,10 @@ async function main() {
     updatePoolUi();
     try {
       await spawnProverWorker(selectedThreads);
-      if (continuousMode !== null) kickProof(continuousMode === "100", true);
+      if (continuousMode !== null) {
+        if (playbackMode === "raw") runRawCycle();
+        else kickProof(continuousMode === "100", true);
+      }
     } catch (e) {
       proverBadge.textContent = "init err";
       proverBadge.className = "badge oog";
@@ -2429,7 +2613,8 @@ async function main() {
       if (btnCompare) { btnCompare.disabled = false; btnCompare.textContent = "Compare A/B"; }
       updatePoolUi();
       if (continuousMode !== null && workerReady && !workerBooting) {
-        setTimeout(() => kickProof(continuousMode === "100", true), 0);
+        if (playbackMode === "raw") setTimeout(() => runRawCycle(), 0);
+        else setTimeout(() => kickProof(continuousMode === "100", true), 0);
       }
     }
   };
@@ -2443,14 +2628,25 @@ async function main() {
   btnProveOnce.onclick = () => kickProof(false, false);
   if (btnSyncFree) {
     btnSyncFree.onclick = () => {
-      lockstepMode = false;
+      playbackMode = "free";
       updatePoolUi();
+      if (continuousMode !== null && !provingInFlight) kickProof(continuousMode === "100", true);
     };
   }
   if (btnSyncLock) {
     btnSyncLock.onclick = () => {
-      lockstepMode = true;
+      playbackMode = "lockstep";
+      if (continuousMode === null) continuousMode = "128";
       updatePoolUi();
+      if (!provingInFlight) kickProof(continuousMode === "100", true);
+    };
+  }
+  if (btnSyncRaw) {
+    btnSyncRaw.onclick = () => {
+      playbackMode = "raw";
+      if (continuousMode === null) continuousMode = "128";
+      updatePoolUi();
+      runRawCycle();
     };
   }
   if (btnBeWebGpu) btnBeWebGpu.onclick = () => switchBackend(false);
@@ -2458,7 +2654,14 @@ async function main() {
   if (btnCompare) btnCompare.onclick = () => runCompareAB();
 
   selBatch.onchange = () => {
-    batchTics = Math.max(1, parseInt(selBatch.value, 10) || 6);
+    batchTics = Math.max(1, parseInt(selBatch.value, 10) || 19);
+    if (batchTics >= 20 && logInvRate > 1) {
+      logInvRate = 1;
+      selRate.value = "1";
+    } else if (batchTics >= 10 && logInvRate === 3) {
+      logInvRate = 1;
+      selRate.value = "1";
+    }
     recentBatches.length = 0;
     verifiedCredits = Math.min(verifiedCredits, batchTics * 2);
     clearCompareStats();
@@ -2467,6 +2670,13 @@ async function main() {
 
   selRate.onchange = () => {
     logInvRate = Math.max(1, Math.min(3, parseInt(selRate.value, 10) || 1));
+    if (logInvRate === 3 && batchTics > 9) {
+      batchTics = 9;
+      selBatch.value = "9";
+    } else if (logInvRate === 2 && batchTics > 19) {
+      batchTics = 19;
+      selBatch.value = "19";
+    }
     recentBatches.length = 0;
     clearCompareStats();
     updatePoolUi();
@@ -2479,11 +2689,14 @@ async function main() {
     clearCompareStats();
     try {
       await spawnProverWorker(want);
-      if (continuousMode !== null) kickProof(continuousMode === "100", true);
+      if (continuousMode !== null) {
+        if (playbackMode === "raw") runRawCycle();
+        else kickProof(continuousMode === "100", true);
+      }
     } catch (e) {
       proverBadge.textContent = "pool err";
       proverBadge.className = "badge oog";
-      proofEl.innerHTML = `<span class="err">failed to respawn ${want}T worker: ${String(e)}</span>`;
+      proofEl.innerHTML = `<span class="err">failed to respawn ${want} CPU worker: ${String(e)}</span>`;
       updatePoolUi();
     }
   };
@@ -2494,17 +2707,21 @@ async function main() {
       const eTxt = `${(elapsed / 1000).toFixed(1)}s`;
       proverBadge.textContent = `#${proofsTotal + 1} · ${eTxt}`;
       if (heroStateSub) {
-        const modeTag = self.crossOriginIsolated
-          ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
-          : "1T";
-        heroStateSub.textContent = `proof #${proofsTotal + 1} · ${eTxt} · ${modeTag}`;
+        heroStateSub.textContent = `proof #${proofsTotal + 1} · ${eTxt}`;
       }
     }
   }, 100);
 
   const TIC_MS = 1000 / 35;
   const stepLoop = () => {
-    if (lockstepMode && continuousMode !== null) {
+    if (playbackMode === "raw") {
+      if (continuousMode === null) {
+        statusEl.textContent = `frame ${frameCount} · raw paused — click Start Prover`;
+      }
+      setTimeout(stepLoop, 80);
+      return;
+    }
+    if (playbackMode === "lockstep" && continuousMode !== null) {
       if (verifiedCredits > 0) {
         verifiedCredits--;
         const dt = stepDoomOnce(` · lockstep (${verifiedCredits} cr)`);
@@ -2527,7 +2744,8 @@ async function main() {
   setTimeout(stepLoop, 0);
   proverBootPromise.then(() => {
     if (continuousMode !== null && workerReady && !workerBooting) {
-      kickProof(continuousMode === "100", true);
+      if (playbackMode === "raw") runRawCycle();
+      else kickProof(continuousMode === "100", true);
     }
   }).catch((e) => {
     proverBadge.textContent = "init err";
