@@ -7,17 +7,33 @@ let prover = null;
 let actualThreads = 1;
 let initialized = false;
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timeout (${Math.round(ms / 1000)}s)`)), ms);
+    }),
+  ]);
+}
+
 self.onmessage = async (e) => {
   const msg = e.data || {};
   try {
     if (msg.type === "init") {
+      self.postMessage({ type: "progress", stage: "loading wasm module..." });
       const mod = await import(msg.wasmJsUrl);
-      await mod.default();
+      if (msg.wasmModule) {
+        await mod.default({ module_or_path: msg.wasmModule });
+      } else {
+        await mod.default();
+      }
 
       const want = Math.max(1, Math.floor(Number(msg.threads) || 1));
-      if (msg.isolated && typeof mod.initThreadPool === "function") {
+      if (msg.isolated && want > 1 && typeof mod.initThreadPool === "function") {
+        self.postMessage({ type: "progress", stage: `spawning ${want}T rayon pool...` });
         try {
-          await mod.initThreadPool(want);
+          await withTimeout(mod.initThreadPool(want), 12000, `initThreadPool(${want})`);
           actualThreads = want;
         } catch (poolErr) {
           actualThreads = 1;
@@ -30,6 +46,10 @@ self.onmessage = async (e) => {
         actualThreads = 1;
       }
 
+      self.postMessage({
+        type: "progress",
+        stage: msg.disableWebGpu ? "initializing CPU prover..." : "initializing WebGPU adapter...",
+      });
       prover = new mod.LigeritoVmLogicProver(new Uint8Array(msg.logicElfBytes));
       // WebGPU first: bind a resident prover when the build has it and the
       // browser exposes an adapter; any failure keeps the CPU fallback.
@@ -37,7 +57,8 @@ self.onmessage = async (e) => {
       let webgpuError = null;
       if (!msg.disableWebGpu && typeof prover.init_webgpu === "function") {
         try {
-          if (await prover.init_webgpu()) {
+          const ok = await withTimeout(prover.init_webgpu(), 8000, "init_webgpu");
+          if (ok) {
             backend = "webgpu";
           } else if (typeof prover.webgpu_error === "function") {
             webgpuError = prover.webgpu_error() || "init_webgpu returned false";

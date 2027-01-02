@@ -558,6 +558,8 @@
   }
   .kv dt { color: var(--fg-mute); padding-right: 12px; }
   .kv dd { color: var(--fg); text-align: right; font-weight: 500; }
+  .kv dd.ok { color: var(--pos); font-weight: 600; }
+  .kv dd.warn { color: var(--warn); font-weight: 600; }
   .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
   #proof-status {
@@ -782,6 +784,7 @@
             <button id="btn-cont-128" class="active-green">Rel128</button>
           </div>
           <div class="ctrl-actions">
+            <button id="btn-webgpu" class="active-green" title="Toggle WebGPU GPU prover vs CPU WASM SIMD">WebGPU</button>
             <button id="btn-prove-once">Step</button>
             <button id="btn-sync" class="active">Lockstep</button>
           </div>
@@ -820,6 +823,7 @@
         </div>
 
         <dl class="kv">
+          <dt>Backend</dt><dd id="p-backend">initializing…</dd>
           <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
           <dt>Throughput</dt><dd id="p-cps">—</dd>
           <dt>Proof size</dt><dd id="p-size">—</dd>
@@ -894,6 +898,7 @@
 <script type="module">
 import init, { initThreadPool, LigeritoVmDoom, LigeritoVmLogicProver } from "./pkg-rv32i/zkdoom_rv32i_wasm.js";
 const WASM_JS_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm.js", import.meta.url).href;
+const WASM_BIN_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm_bg.wasm", import.meta.url).href;
 const WORKER_URL = new URL("./rv32i-prover-worker.js", import.meta.url).href;
 
 const statusEl = document.getElementById("status");
@@ -908,6 +913,8 @@ const pCount = document.getElementById("p-count");
 const pCps = document.getElementById("p-cps");
 const pSize = document.getElementById("p-size");
 const pPool = document.getElementById("p-pool");
+const pBackend = document.getElementById("p-backend");
+const btnWebGpu = document.getElementById("btn-webgpu");
 const btnProveOff = document.getElementById("btn-prove-off");
 const btnCont100 = document.getElementById("btn-cont-100");
 const btnCont128 = document.getElementById("btn-cont-128");
@@ -965,6 +972,7 @@ const KEY_BITS = {
 let heldMask = 0;
 let doom = null;
 let logicElfBytes = null;
+let compiledWasmModule = null;
 let fallbackLogicProver = null;
 let proverBackend = "cpu"; // "webgpu" | "cpu" — active proving backend
 let proverWebGpuError = null;
@@ -978,10 +986,11 @@ let activeThreads = 1;
 let selectedThreads = 4;
 let workerReady = false;
 let workerBooting = false;
+let bootStage = "loading assets...";
 let provingInFlight = false;
 let provingStartedAt = 0;
 let continuousMode = "128"; // null | "100" | "128"
-let lockstepMode = true;
+let lockstepMode = false;
 let batchTics = 6;
 let logInvRate = 1; // 1 = 1/2, 2 = 1/4, 3 = 1/8
 let verifiedCredits = 0;
@@ -1180,10 +1189,35 @@ function updatePoolUi() {
   const syncTag = lockstepMode ? `lockstep (${verifiedCredits})` : "free-run";
   pPool.textContent = `${modeTag} · ${syncTag}`;
   if (headerBackendPill) {
-    const bLabel = workerBooting ? "BOOT" : proverBackend.toUpperCase();
-    const cls = workerBooting ? "backend-pill" : (proverBackend === "webgpu" ? "backend-pill gpu" : "backend-pill cpu");
+    const booting = workerBooting || !workerReady;
+    const bLabel = booting ? "BOOT" : proverBackend.toUpperCase();
+    const cls = booting ? "backend-pill" : (proverBackend === "webgpu" ? "backend-pill gpu" : "backend-pill cpu");
     headerBackendPill.className = cls;
     headerBackendPill.innerHTML = `<i class="live-dot"></i>${bLabel} · ${modeTag}`;
+  }
+  if (pBackend) {
+    if (workerBooting || !workerReady) {
+      pBackend.textContent = bootStage || `booting (${modeTag})…`;
+      pBackend.className = "";
+      pBackend.removeAttribute("title");
+    } else if (proverBackend === "webgpu") {
+      pBackend.textContent = "WebGPU (GPU)";
+      pBackend.className = "ok";
+      pBackend.title = "Resident wgpu WebGPU prover active";
+    } else if (disableWebGpu) {
+      pBackend.textContent = "CPU (WASM SIMD)";
+      pBackend.className = "";
+      pBackend.title = "WebGPU disabled by toggle or ?webgpu=0";
+    } else {
+      pBackend.textContent = "CPU fallback";
+      pBackend.className = "warn";
+      pBackend.title = proverWebGpuError || "WebGPU unavailable in this browser";
+    }
+  }
+  if (btnWebGpu) {
+    btnWebGpu.textContent = disableWebGpu ? "CPU only" : (proverBackend === "webgpu" && !workerBooting ? "WebGPU on" : "WebGPU");
+    btnWebGpu.classList.toggle("active-green", !disableWebGpu && (workerBooting || proverBackend === "webgpu"));
+    btnWebGpu.classList.toggle("active", disableWebGpu);
   }
   btnSync.textContent = lockstepMode ? "Lockstep" : "Free-run";
   btnSync.classList.toggle("active", lockstepMode);
@@ -1248,6 +1282,7 @@ function spawnProverWorker(threads) {
   provingInFlight = false;
   workerReady = false;
   workerBooting = true;
+  bootStage = `booting (${threads}T)…`;
   useMainThreadFallback = false;
   activeThreads = threads;
   proverBadge.textContent = `boot ${threads}T`;
@@ -1256,6 +1291,10 @@ function spawnProverWorker(threads) {
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let bootTimer = null;
+    const clearBootTimer = () => {
+      if (bootTimer != null) { clearTimeout(bootTimer); bootTimer = null; }
+    };
     let w;
     try {
       w = new Worker(WORKER_URL, { type: "module" });
@@ -1266,10 +1305,25 @@ function spawnProverWorker(threads) {
     }
     proverWorker = w;
 
+    bootTimer = setTimeout(() => {
+      if (gen !== poolGen || settled) return;
+      settled = true;
+      workerBooting = false;
+      try { w.terminate(); } catch (_) {}
+      reject(new Error(`prover worker boot timeout (20s) for ${threads}T`));
+    }, 20000);
+
     w.onmessage = (ev) => {
       if (gen !== poolGen) return;
       const msg = ev.data || {};
+      if (msg.type === "progress") {
+        bootStage = msg.stage;
+        proofEl.textContent = msg.stage;
+        updatePoolUi();
+        return;
+      }
       if (msg.type === "ready") {
+        clearBootTimer();
         workerReady = true;
         workerBooting = false;
         activeThreads = msg.threads || threads;
@@ -1277,7 +1331,13 @@ function spawnProverWorker(threads) {
         proverWebGpuError = msg.webgpuError || null;
         proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
         proverBadge.className = "badge ok";
-        proofEl.textContent = `worker ready (${activeThreads}T rayon, ${proverBackend})`;
+        if (proverBackend === "webgpu") {
+          proofEl.innerHTML = `<span class="ok">worker ready</span> · WebGPU GPU prover active (${activeThreads}T rayon)`;
+        } else if (proverWebGpuError) {
+          proofEl.innerHTML = `<span class="warn">worker ready (${activeThreads}T CPU fallback)</span> · ${proverWebGpuError}`;
+        } else {
+          proofEl.textContent = `worker ready (${activeThreads}T rayon, CPU)`;
+        }
         updatePoolUi();
         if (!settled) { settled = true; resolve(activeThreads); }
         return;
@@ -1304,6 +1364,7 @@ function spawnProverWorker(threads) {
           pendingReqs.delete(msg.reqId);
           p.reject(new Error(msg.error));
         } else {
+          clearBootTimer();
           workerBooting = false;
           if (!settled) { settled = true; reject(new Error(msg.error)); }
         }
@@ -1312,6 +1373,7 @@ function spawnProverWorker(threads) {
 
     w.onerror = (err) => {
       if (gen !== poolGen) return;
+      clearBootTimer();
       const message = err && err.message ? err.message : "worker script error";
       workerBooting = false;
       rejectPending(message);
@@ -1321,6 +1383,7 @@ function spawnProverWorker(threads) {
     w.postMessage({
       type: "init",
       wasmJsUrl: WASM_JS_URL,
+      wasmModule: compiledWasmModule || null,
       logicElfBytes: logicElfBytes.slice(),
       threads,
       isolated: Boolean(self.crossOriginIsolated),
@@ -1440,7 +1503,7 @@ async function main() {
   selectedThreads =
     Number.isFinite(reqThreads) && reqThreads >= 1 && reqThreads <= 64
       ? reqThreads
-      : hw;
+      : Math.min(hw, 8);
   if (!self.crossOriginIsolated) selectedThreads = 1;
   populateThreadSelector(hw, selectedThreads);
 
@@ -1476,20 +1539,26 @@ async function main() {
   updatePoolUi();
 
   const tLoad0 = performance.now();
-  await init();
-  const [doomElf, wadBytes, logicElf] = await Promise.all([
+  const [wasmBytes, doomElf, wadBytes, logicElf] = await Promise.all([
+    fetchBytes(WASM_BIN_URL),
     fetchBytes("./roms/doom_rv32i.elf"),
     fetchBytes("./roms/doom1.wad"),
     fetchBytes("./roms/doom_logic_rv32i.elf"),
   ]);
+  compiledWasmModule = await WebAssembly.compile(wasmBytes);
+  await init({ module_or_path: compiledWasmModule });
   logicElfBytes = logicElf;
-  await initProverWithFallback(selectedThreads);
-  const loadMs = performance.now() - tLoad0;
 
   const tInit0 = performance.now();
   doom = new LigeritoVmDoom(doomElf, wadBytes);
   const initWallMs = performance.now() - tInit0;
   blit(doom);
+
+  // Boot prover worker in background so DOOM renders immediately instead of
+  // sitting on a black screen while Rayon workers & WebGPU initialize.
+  const proverBootPromise = initProverWithFallback(selectedThreads);
+  if (benchMode) await proverBootPromise;
+  const loadMs = performance.now() - tLoad0;
 
   if (benchMode) {
     const ENTER = 1 << 8;
@@ -1734,6 +1803,22 @@ async function main() {
     lockstepMode = !lockstepMode;
     updatePoolUi();
   };
+  if (btnWebGpu) {
+    btnWebGpu.onclick = async () => {
+      disableWebGpu = !disableWebGpu;
+      proverWebGpuError = null;
+      recentBatches.length = 0;
+      updatePoolUi();
+      try {
+        await spawnProverWorker(selectedThreads);
+        if (continuousMode !== null) kickProof(continuousMode === "100", true);
+      } catch (e) {
+        proverBadge.textContent = "init err";
+        proverBadge.className = "badge oog";
+        proofEl.innerHTML = `<span class="err">failed to restart prover: ${String(e)}</span>`;
+      }
+    };
+  }
 
   selBatch.onchange = () => {
     batchTics = Math.max(1, parseInt(selBatch.value, 10) || 6);
@@ -1792,7 +1877,15 @@ async function main() {
   statusEl.textContent =
     `booted in ${initWallMs.toFixed(0)}ms · ${(doom.init_cycles / 1e6).toFixed(1)}M cyc · ${fmtGas(doom.init_gas)} gas`;
   setTimeout(stepLoop, 0);
-  if (continuousMode !== null) kickProof(continuousMode === "100", true);
+  proverBootPromise.then(() => {
+    if (continuousMode !== null && workerReady && !workerBooting) {
+      kickProof(continuousMode === "100", true);
+    }
+  }).catch((e) => {
+    proverBadge.textContent = "init err";
+    proverBadge.className = "badge oog";
+    proofEl.innerHTML = `<span class="err">prover init failed: ${String(e)}</span>`;
+  });
 }
 
 main().catch((e) => {
