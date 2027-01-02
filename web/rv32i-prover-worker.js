@@ -6,6 +6,27 @@
 let prover = null;
 let actualThreads = 1;
 let initialized = false;
+let fastGpuGkr = true;
+
+function extractOwnedPayload(rawPayload) {
+  if (!rawPayload) return null;
+  if (rawPayload instanceof Uint8Array) {
+    // Only transfer directly when backed by an exact standalone buffer;
+    // otherwise slice so we never detach WASM linear memory.
+    return (rawPayload.byteOffset === 0 && rawPayload.byteLength === rawPayload.buffer.byteLength)
+      ? rawPayload
+      : rawPayload.slice();
+  }
+  if (rawPayload instanceof ArrayBuffer) {
+    return new Uint8Array(rawPayload);
+  }
+  if (rawPayload.buffer) {
+    return new Uint8Array(
+      rawPayload.buffer.slice(rawPayload.byteOffset, rawPayload.byteOffset + rawPayload.byteLength),
+    );
+  }
+  return null;
+}
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -31,7 +52,7 @@ self.onmessage = async (e) => {
 
       const want = Math.max(1, Math.floor(Number(msg.threads) || 1));
       if (msg.isolated && want > 1 && typeof mod.initThreadPool === "function") {
-        self.postMessage({ type: "progress", stage: `spawning ${want}T rayon pool...` });
+        self.postMessage({ type: "progress", stage: `spawning ${want} CPU rayon pool...` });
         try {
           await withTimeout(mod.initThreadPool(want), 12000, `initThreadPool(${want})`);
           actualThreads = want;
@@ -39,7 +60,7 @@ self.onmessage = async (e) => {
           actualThreads = 1;
           self.postMessage({
             type: "warn",
-            warning: `initThreadPool(${want}) failed, falling back to 1T: ${String(poolErr)}`,
+            warning: `initThreadPool(${want}) failed, falling back to 1 CPU: ${String(poolErr)}`,
           });
         }
       } else {
@@ -70,6 +91,14 @@ self.onmessage = async (e) => {
           console.warn("[prover-worker] init_webgpu failed, CPU fallback:", webgpuError);
         }
       }
+      if (msg.fastGpuGkr !== undefined) {
+        fastGpuGkr = Boolean(msg.fastGpuGkr);
+      }
+      const hasFastGpuGkr = typeof prover.set_fast_gpu_gkr === "function";
+      if (hasFastGpuGkr) {
+        prover.set_fast_gpu_gkr(fastGpuGkr);
+      }
+      const hasAsyncVerify = typeof prover.step_and_prove_only_batch_async === "function";
       initialized = true;
       self.postMessage({
         type: "ready",
@@ -79,6 +108,23 @@ self.onmessage = async (e) => {
         adapter: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : backend,
         adapterName: typeof prover.webgpu_adapter_name === "function" ? prover.webgpu_adapter_name() : null,
         webgpuError,
+        fastGpuGkr,
+        hasFastGpuGkr,
+        hasAsyncVerify,
+      });
+      return;
+    }
+
+    if (msg.type === "set_fast_gpu_gkr") {
+      fastGpuGkr = Boolean(msg.enabled);
+      const supported = Boolean(prover && typeof prover.set_fast_gpu_gkr === "function");
+      if (supported) {
+        prover.set_fast_gpu_gkr(fastGpuGkr);
+      }
+      self.postMessage({
+        type: "fast_gpu_gkr_set",
+        enabled: fastGpuGkr,
+        supported,
       });
       return;
     }
@@ -88,9 +134,62 @@ self.onmessage = async (e) => {
         throw new Error("prover worker not initialized");
       }
       const experimental = Boolean(msg.experimental);
-      const numTics = Math.max(1, Math.min(64, Math.floor(Number(msg.numTics) || 1)));
+      const numTics = Math.max(1, Math.min(128, Math.floor(Number(msg.numTics) || 1)));
       const logInvRate = Math.max(1, Math.min(3, Math.floor(Number(msg.logInvRate) || 1)));
+      const wantAsyncVerify = Boolean(msg.asyncVerify);
       const t0 = performance.now();
+      const useProveOnly = wantAsyncVerify && typeof prover.step_and_prove_only_batch_async === "function";
+      if (useProveOnly) {
+        const s = await prover.step_and_prove_only_batch_async(msg.inputMask >>> 0, numTics, experimental, logInvRate);
+        const totalWallMs = performance.now() - t0;
+        const payload = extractOwnedPayload(s.proof_payload);
+        const stats = {
+          ok: s.ok === undefined ? true : Boolean(s.ok),
+          tics_proved: s.tics_proved || numTics,
+          log_inv_rate: s.log_inv_rate || logInvRate,
+          cycles: s.cycles,
+          num_cycles_padded: s.num_cycles_padded,
+          gas_used: s.gas_used,
+          num_instrs: s.num_instrs,
+          log1: s.log1,
+          log2: s.log2,
+          proof_bytes: s.proof_bytes || (payload ? payload.byteLength : 0),
+          prove_ms: s.prove_ms,
+          verify_ms: s.verify_ms || 0,
+          total_wall_ms: totalWallMs,
+          state_hash: s.state_hash >>> 0,
+          px: s.px,
+          py: s.py,
+          angle: s.angle,
+          ammo: s.ammo,
+          kills: s.kills,
+        };
+        const backend = typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : "cpu";
+        if (payload && payload.byteLength > 0) {
+          self.postMessage(
+            {
+              type: "proved",
+              reqId: msg.reqId,
+              experimental,
+              asyncVerify: true,
+              backend,
+              payload,
+              stats,
+            },
+            [payload.buffer],
+          );
+        } else {
+          self.postMessage({
+            type: "proved",
+            reqId: msg.reqId,
+            experimental,
+            asyncVerify: false,
+            backend,
+            stats,
+          });
+        }
+        return;
+      }
       // Async path prefers the resident WebGPU prover (CPU fallback inside);
       // the sync batch path is only used by pre-WebGPU builds.
       const s = typeof prover.step_and_prove_batch_async === "function"
@@ -103,6 +202,7 @@ self.onmessage = async (e) => {
         type: "proved",
         reqId: msg.reqId,
         experimental,
+        asyncVerify: false,
         backend: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : "cpu",
         stats: {
           ok: Boolean(s.ok),
