@@ -1,89 +1,282 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#090A0F" />
 <title>zkdoom — rv32im / ligerito-vm</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23090A0F'/%3E%3Crect x='4' y='4' width='8' height='8' rx='1' fill='%23FF4D2E'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="anonymous" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" crossorigin="anonymous" />
 <style>
-  :root {
-    --bg: #0b0c0e;
-    --surface: #111317;
-    --border: #232730;
-    --rule: #1a1e25;
-    --text: #d6dae0;
-    --muted: #7b8494;
-    --ok: #3fb950;
-    --warn: #d29922;
-    --err: #f85149;
-    --accent: #8ab4f8;
-    --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  :root,
+  [data-theme="dark"] {
+    --bg: #090A0F;
+    --bg-2: #10121B;
+    --bg-card: #0E1018;
+    --bg-3: #171A26;
+    --fg: #F2F4F8;
+    --fg-dim: #9CA3B5;
+    --fg-mute: #6B7285;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-2: rgba(255, 255, 255, 0.14);
+    --head-rule: rgba(255, 255, 255, 0.14);
+    --accent: #FF4D2E;
+    --accent-hv: #E63F22;
+    --accent-soft: rgba(255, 77, 46, 0.14);
+    --pos: #22C55E;
+    --pos-soft: rgba(34, 197, 94, 0.12);
+    --cyan: #38BDF8;
+    --warn: #F59E0B;
+    --warn-soft: rgba(245, 158, 11, 0.12);
+    --err: #EF4444;
+    --err-soft: rgba(239, 68, 68, 0.12);
+    --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 14px 36px -14px rgba(0, 0, 0, 0.72);
+    --display: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
   }
+  [data-theme="light"] {
+    --bg: #FAF8F5;
+    --bg-2: #F3EFE9;
+    --bg-card: #FFFFFF;
+    --bg-3: #ECE6DC;
+    --fg: #18181B;
+    --fg-dim: #52525B;
+    --fg-mute: #71717A;
+    --line: #E5DFD5;
+    --line-2: #D6CFC4;
+    --head-rule: #18181B;
+    --accent: #FF4D2E;
+    --accent-hv: #E63F22;
+    --accent-soft: rgba(255, 77, 46, 0.1);
+    --pos: #047857;
+    --pos-soft: rgba(16, 185, 129, 0.1);
+    --cyan: #1D4ED8;
+    --warn: #B45309;
+    --warn-soft: rgba(245, 158, 11, 0.12);
+    --err: #DC2626;
+    --err-soft: rgba(220, 38, 38, 0.1);
+    --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px -12px rgba(24, 24, 27, 0.08);
+    color-scheme: light;
+  }
+
   * { box-sizing: border-box; }
   html, body {
     margin: 0;
+    padding: 0;
     background: var(--bg);
-    color: var(--text);
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 1.45;
-    font-variant-numeric: tabular-nums;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
-  .page {
-    max-width: 1060px;
-    margin: 0 auto;
-    padding: 18px 20px 28px;
+  ::selection { background: var(--accent); color: #fff; }
+  a { color: inherit; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+    background: var(--bg-3);
+    border: 1px solid var(--line);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+    color: var(--fg);
   }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Sticky top bar with single crisp rule */
   header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--bg);
+    border-bottom: 1px solid var(--head-rule);
+  }
+  .topbar {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 11px 22px;
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 16px;
-    padding-bottom: 12px;
-    margin-bottom: 16px;
-    border-bottom: 1px solid var(--border);
+    gap: 14px;
     flex-wrap: wrap;
   }
-  header h1 {
-    margin: 0;
-    font-size: 14px;
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    text-decoration: none;
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--fg);
+  }
+  .brand-mark {
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    display: inline-block;
+    border-radius: 1px;
+    flex: 0 0 auto;
+  }
+  .spec-tag {
+    font-family: var(--mono);
+    font-size: 10px;
     font-weight: 600;
-    color: var(--text);
-    letter-spacing: -0.01em;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-dim);
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 2px 7px;
+    white-space: nowrap;
   }
-  header h1 span {
-    color: var(--muted);
-    font-weight: 400;
+  .backend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-dim);
+    background: var(--bg-card);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 2px 8px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
+  .backend-pill .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
+    flex: 0 0 auto;
+  }
+  .backend-pill.gpu {
+    color: var(--pos);
+    border-color: color-mix(in srgb, var(--pos) 42%, transparent);
+    background: var(--pos-soft);
+  }
+  .backend-pill.gpu .live-dot { background: var(--pos); }
+  .backend-pill.cpu .live-dot { background: var(--cyan); }
+
   nav {
     display: flex;
+    align-items: center;
     gap: 14px;
-    font-size: 12px;
+    flex-wrap: wrap;
   }
   nav a {
-    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--fg-mute);
     text-decoration: none;
+    transition: color 120ms ease;
   }
   nav a:hover {
-    color: var(--text);
+    color: var(--fg);
     text-decoration: underline;
-    text-underline-offset: 3px;
+    text-underline-offset: 4px;
+  }
+  #btn-theme {
+    background: var(--bg-card);
+    color: var(--fg);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 3px 9px;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  #btn-theme:hover {
+    border-color: var(--fg);
+    background: var(--fg);
+    color: var(--bg);
   }
 
+  .page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px 22px 44px;
+  }
+
+  /* Editorial specimen intro */
+  .intro {
+    padding-bottom: 16px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+    margin: 0;
+  }
+  .intro .eyebrow { color: var(--accent); margin-bottom: 5px; }
+  .intro h1 {
+    margin: 0;
+    font-family: var(--display);
+    font-size: clamp(21px, 2.3vw, 27px);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.18;
+    color: var(--fg);
+  }
+  .intro p {
+    margin: 6px 0 0;
+    font-size: 13px;
+    color: var(--fg-dim);
+    max-width: 78ch;
+  }
+
+  /* Two-column instrument stage */
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 642px) minmax(300px, 1fr);
+    grid-template-columns: minmax(0, 1.45fr) minmax(350px, 1fr);
     gap: 20px;
     align-items: start;
   }
-  @media (max-width: 960px) {
+  @media (max-width: 980px) {
     .layout { grid-template-columns: 1fr; }
   }
 
+  .stage-card,
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    box-shadow: var(--shadow-card);
+  }
+  .stage-card { overflow: hidden; }
+
   .screen-wrap {
     position: relative;
-    border: 1px solid var(--border);
     background: #000;
+    border-bottom: 1px solid var(--line-2);
     line-height: 0;
   }
   canvas#screen {
@@ -97,14 +290,17 @@
     display: none;
     position: absolute;
     inset: 0;
-    background: rgba(11, 12, 14, 0.8);
+    background: rgba(9, 10, 15, 0.84);
     color: var(--err);
     align-items: center;
     justify-content: center;
     text-align: center;
+    font-family: var(--mono);
     font-size: 13px;
     font-weight: 600;
-    line-height: 1.4;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 16px;
     pointer-events: none;
   }
   #oog-banner.active { display: flex; }
@@ -112,123 +308,239 @@
   .toolbar {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .toolbar-left,
+  .toolbar-right {
+    display: flex;
+    align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 10px;
-  }
-  .toolbar .sep {
-    width: 1px;
-    height: 16px;
-    background: var(--border);
-    margin: 0 4px;
   }
   .lbl {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  #status {
-    margin-top: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--rule);
-    font-size: 11px;
-    color: var(--muted);
-    white-space: pre-wrap;
-    min-height: 1.45em;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
   }
 
-  .side {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 14px 16px;
+  .stage-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 9px 14px;
+    background: var(--bg-card);
   }
+  #status {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-dim);
+    white-space: pre-wrap;
+    min-height: 1.45em;
+    font-variant-numeric: tabular-nums;
+  }
+  .key-hint {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--fg-mute);
+    white-space: nowrap;
+  }
+
+  /* Right sidebar cards */
+  .side-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card { padding: 15px 16px; }
   .sec-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
-  }
-  .sec-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .divider {
-    border: 0;
-    border-top: 1px solid var(--rule);
-    margin: 14px 0;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--line);
   }
 
   .badge {
-    font-size: 11px;
-    color: var(--muted);
-    padding: 1px 6px;
-    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--fg-dim);
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
     border-radius: 2px;
+    padding: 2px 7px;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .badge.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.35); }
-  .badge.oog { color: var(--err); border-color: rgba(248, 81, 73, 0.35); }
-  .badge.proving { color: var(--warn); border-color: rgba(210, 153, 34, 0.35); }
+  .badge.ok {
+    color: var(--pos);
+    background: var(--pos-soft);
+    border-color: color-mix(in srgb, var(--pos) 42%, transparent);
+  }
+  .badge.oog {
+    color: var(--err);
+    background: var(--err-soft);
+    border-color: color-mix(in srgb, var(--err) 42%, transparent);
+  }
+  .badge.proving {
+    color: var(--warn);
+    background: var(--warn-soft);
+    border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  }
 
-  .btn-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 8px;
-  }
+  /* Buttons & segmented controls */
   button, select {
-    background: transparent;
-    color: var(--muted);
-    border: 1px solid var(--border);
-    border-radius: 2px;
     font-family: var(--mono);
     font-size: 11px;
-    padding: 4px 8px;
-    cursor: pointer;
+    font-weight: 500;
     line-height: 1.25;
+    border-radius: 2px;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  button:hover, select:hover {
-    color: var(--text);
-    border-color: #3a414e;
+  button {
+    background: transparent;
+    color: var(--fg-dim);
+    border: 1px solid var(--line-2);
+    padding: 5px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover {
+    color: var(--fg);
+    border-color: var(--fg-mute);
+    background: var(--bg-3);
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover {
+    background: var(--accent-hv);
+    border-color: var(--accent-hv);
+    color: #fff;
   }
   button.active {
-    color: var(--text);
-    background: #1a1f28;
-    border-color: #4b5565;
+    color: var(--fg);
+    background: var(--bg-3);
+    border-color: var(--fg-mute);
+    font-weight: 600;
   }
   button.active-green {
-    color: var(--ok);
-    background: rgba(63, 185, 80, 0.08);
-    border-color: rgba(63, 185, 80, 0.45);
-  }
-  select {
-    color: var(--text);
-    background: var(--bg);
-    padding: 3px 6px;
-  }
-  select:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-  select:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+    color: var(--pos);
+    background: var(--pos-soft);
+    border-color: color-mix(in srgb, var(--pos) 52%, transparent);
+    font-weight: 600;
   }
 
-  .param-row {
+  .seg-group {
+    display: inline-flex;
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .seg-group button {
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    padding: 4px 9px;
+  }
+  .seg-group button:last-child { border-right: 0; }
+  .seg-group button.active {
+    background: var(--bg-3);
+    color: var(--fg);
+  }
+  .seg-group button.active-green {
+    background: var(--pos-soft);
+    color: var(--pos);
+  }
+
+  .ctrl-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 10px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--rule);
+    gap: 8px;
+    margin-bottom: 12px;
   }
-  .param {
+  .ctrl-actions {
     display: inline-flex;
-    align-items: center;
     gap: 5px;
+    align-items: center;
+  }
+
+  .param-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .param-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  select {
+    width: 100%;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--line-2);
+    padding: 5px 7px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  select:hover { border-color: var(--fg-mute); }
+  select:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Hero KPI readout */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .kpi-box {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    padding: 8px 10px;
+  }
+  .kpi-k {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
+    margin-bottom: 2px;
+  }
+  .kpi-v {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .kv {
@@ -238,157 +550,245 @@
   }
   .kv dt, .kv dd {
     margin: 0;
-    padding: 4px 0;
-    border-bottom: 1px solid var(--rule);
+    padding: 5px 0;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
   }
-  .kv dt { color: var(--muted); padding-right: 12px; }
-  .kv dd { color: var(--text); text-align: right; font-weight: 500; }
+  .kv dt { color: var(--fg-mute); padding-right: 12px; }
+  .kv dd { color: var(--fg); text-align: right; font-weight: 500; }
   .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
   #proof-status {
-    margin-top: 8px;
-    font-size: 11px;
-    color: var(--muted);
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--accent);
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--fg-dim);
     white-space: pre-wrap;
-    line-height: 1.45;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
+  /* Gas meter */
   .bar-track {
     width: 100%;
-    height: 6px;
-    background: var(--bg);
-    border: 1px solid var(--rule);
+    height: 7px;
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
     display: flex;
     overflow: hidden;
   }
   .bar-seg { height: 100%; transition: width 60ms linear; }
-  .seg-alu { background: #3fb950; }
-  .seg-br  { background: #d29922; }
-  .seg-ram { background: #f85149; }
-  .seg-md  { background: #8ab4f8; }
+  .seg-alu { background: var(--pos); }
+  .seg-br  { background: var(--warn); }
+  .seg-ram { background: var(--err); }
+  .seg-md  { background: var(--cyan); }
 
   .legend {
     display: flex;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 10px;
-    margin-top: 6px;
+    margin-top: 7px;
+    font-family: var(--mono);
     font-size: 10px;
-    color: var(--muted);
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
   }
   .dot {
     display: inline-block;
     width: 6px;
     height: 6px;
+    border-radius: 1px;
     margin-right: 4px;
     vertical-align: middle;
   }
   .spark-wrap {
-    margin-top: 8px;
-    background: var(--bg);
-    border: 1px solid var(--rule);
-    padding: 2px;
+    margin-top: 10px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    padding: 3px;
   }
   canvas#gas-sparkline {
     width: 100%;
-    height: 32px;
+    height: 36px;
     display: block;
   }
-
   .gas-stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px 10px;
-    margin-top: 10px;
-  }
-  .gs-k { font-size: 10px; color: var(--muted); }
-  .gs-v { font-size: 11px; color: var(--text); font-weight: 500; }
-
-  details.notes {
-    margin-top: 16px;
-    border-top: 1px solid var(--border);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 10px;
+    margin-top: 12px;
     padding-top: 10px;
-    color: var(--muted);
-    font-size: 11px;
+    border-top: 1px solid var(--line);
   }
-  details.notes summary {
-    cursor: pointer;
-    color: var(--muted);
-    user-select: none;
+  .gs-k {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-mute);
   }
-  details.notes summary:hover { color: var(--text); }
-  details.notes ul {
-    margin: 10px 0 0;
-    padding-left: 18px;
-    line-height: 1.55;
+  .gs-v {
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
   }
-  details.notes li { margin-bottom: 5px; }
-  details.notes code { color: var(--text); }
 
-  .ok { color: var(--ok); }
+  /* Architecture specimen grid */
+  .spec-section {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line-2);
+  }
+  .spec-section > .eyebrow { margin-bottom: 12px; }
+  .spec-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 980px) {
+    .spec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .spec-grid { grid-template-columns: 1fr; }
+  }
+  .spec-card {
+    background: var(--bg-card);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 13px 14px;
+  }
+  .spec-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  .spec-card h2 {
+    margin: 0 0 6px;
+    font-family: var(--display);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .spec-card p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.52;
+    color: var(--fg-dim);
+  }
+
+  .ok { color: var(--pos); }
   .err { color: var(--err); }
   .warn { color: var(--warn); }
+
   #bench-result {
     display: none;
-    margin-top: 16px;
-    padding: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    margin-top: 18px;
+    padding: 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    font-family: var(--mono);
     font-size: 11px;
+    color: var(--fg-dim);
     white-space: pre-wrap;
     overflow-x: auto;
   }
 </style>
 </head>
 <body>
-<div class="page">
-  <header>
-    <h1>zkdoom <span>— bitz-native rv32im on ligerito-vm</span></h1>
+<header>
+  <div class="topbar">
+    <div class="brand-group">
+      <a class="brand" href="./"><i class="brand-mark"></i>zkdoom</a>
+      <span class="spec-tag">RV32IM · BITZ · LIGERITO</span>
+      <span id="header-backend-pill" class="backend-pill"><i class="live-dot"></i>BOOT</span>
+    </div>
     <nav>
-      <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">ligerito</a>
-      <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">zkdoom</a>
       <a href="https://ligerito.rotko.net/" target="_blank" rel="noopener">ligerito.rotko.net</a>
+      <a href="https://github.com/rotkonetworks/ligerito" target="_blank" rel="noopener">github/ligerito</a>
+      <a href="https://github.com/rotkonetworks/zkdoom" target="_blank" rel="noopener">github/zkdoom</a>
+      <button id="btn-theme" type="button" title="Toggle light / dark theme">Light</button>
     </nav>
-  </header>
+  </div>
+</header>
+
+<main class="page">
+  <div class="intro">
+    <p class="eyebrow">Pure RV32IM in-browser proving · zero WASM proved</p>
+    <h1>Real 1993 DOOM, proved tic-by-tic on WebGPU.</h1>
+    <p>Client-side FastMachine renders <code>doom_rv32i.elf</code> with live gas metering while a dedicated Rayon worker proves <code>doom_logic_rv32i.elf</code> via BitZ-native Ligerito commitments.</p>
+  </div>
 
   <div class="layout">
-    <div class="main-col">
+    <div class="stage-card">
       <div class="screen-wrap">
         <canvas id="screen" width="320" height="200"></canvas>
         <div id="oog-banner">out of gas — raise budget to resume</div>
       </div>
 
       <div class="toolbar">
-        <button id="btn-start">Start E1M1</button>
-        <button id="btn-fps">35 fps</button>
-        <span class="sep"></span>
-        <span class="lbl">budget</span>
-        <button class="budget-btn active" data-limit="0">∞</button>
-        <button class="budget-btn" data-limit="10000000">10M</button>
-        <button class="budget-btn" data-limit="6000000">6M</button>
-        <button class="budget-btn" data-limit="4000000">4M</button>
+        <div class="toolbar-left">
+          <button id="btn-start" class="primary">Start E1M1</button>
+          <button id="btn-fps">35 fps</button>
+        </div>
+        <div class="toolbar-right">
+          <span class="lbl">Budget</span>
+          <div class="seg-group">
+            <button class="budget-btn active" data-limit="0">∞</button>
+            <button class="budget-btn" data-limit="10000000">10M</button>
+            <button class="budget-btn" data-limit="6000000">6M</button>
+            <button class="budget-btn" data-limit="4000000">4M</button>
+          </div>
+        </div>
       </div>
-      <div id="status">loading wasm and rv32im guests...</div>
+
+      <div class="stage-foot">
+        <div id="status">loading wasm and rv32im guests...</div>
+        <div class="key-hint">WASD move · Ctrl/F fire · Space/E use · Enter menu</div>
+      </div>
     </div>
 
-    <aside class="side">
-      <section id="prover-panel">
+    <aside class="side-stack">
+      <section id="prover-panel" class="card">
         <div class="sec-head">
-          <span class="sec-title">Prover</span>
+          <span class="eyebrow">Proof engine</span>
           <span id="prover-badge" class="badge">init</span>
         </div>
 
-        <div class="btn-row">
-          <button id="btn-prove-off">Off</button>
-          <button id="btn-cont-100">Rel100</button>
-          <button id="btn-cont-128" class="active-green">Rel128</button>
-          <button id="btn-prove-once">Step</button>
-          <button id="btn-sync" class="active">Lockstep</button>
+        <div class="ctrl-row">
+          <div class="seg-group">
+            <button id="btn-prove-off">Off</button>
+            <button id="btn-cont-100">Rel100</button>
+            <button id="btn-cont-128" class="active-green">Rel128</button>
+          </div>
+          <div class="ctrl-actions">
+            <button id="btn-prove-once">Step</button>
+            <button id="btn-sync" class="active">Lockstep</button>
+          </div>
         </div>
 
-        <div class="param-row">
-          <label class="param"><span class="lbl">batch</span>
+        <div class="param-grid">
+          <label class="param-field"><span class="lbl">Batch</span>
             <select id="sel-batch">
               <option value="1">1t</option>
               <option value="4">4t</option>
@@ -396,21 +796,30 @@
               <option value="12">12t</option>
             </select>
           </label>
-          <label class="param"><span class="lbl">rate</span>
+          <label class="param-field"><span class="lbl">Rate</span>
             <select id="sel-rate">
               <option value="1" selected>1/2</option>
               <option value="2">1/4</option>
               <option value="3">1/8 (≤6t)</option>
             </select>
           </label>
-          <label class="param"><span class="lbl">threads</span>
+          <label class="param-field"><span class="lbl">Threads</span>
             <select id="sel-threads"></select>
           </label>
         </div>
 
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <div class="kpi-k">Proved rate</div>
+            <div id="p-fps" class="kpi-v">—</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-k">Prove / verify</div>
+            <div id="p-times" class="kpi-v">—</div>
+          </div>
+        </div>
+
         <dl class="kv">
-          <dt>Proved rate</dt><dd id="p-fps">—</dd>
-          <dt>Prove / verify</dt><dd id="p-times">—</dd>
           <dt>Verified</dt><dd id="p-count">0 / 0t</dd>
           <dt>Throughput</dt><dd id="p-cps">—</dd>
           <dt>Proof size</dt><dd id="p-size">—</dd>
@@ -420,11 +829,9 @@
         <div id="proof-status">initializing worker...</div>
       </section>
 
-      <hr class="divider" />
-
-      <section id="gas-panel">
+      <section id="gas-panel" class="card">
         <div class="sec-head">
-          <span class="sec-title">RV32IM gas</span>
+          <span class="eyebrow">RV32IM gas meter</span>
           <span id="gas-badge" class="badge ok">ok</span>
         </div>
         <div class="bar-track">
@@ -434,14 +841,14 @@
           <div id="bar-md" class="bar-seg seg-md" style="width:0%"></div>
         </div>
         <div class="legend">
-          <span id="leg-alu"><i class="dot" style="background:#3fb950"></i>ALU 0%</span>
-          <span id="leg-br"><i class="dot" style="background:#d29922"></i>BR 0%</span>
-          <span id="leg-ram"><i class="dot" style="background:#f85149"></i>RAM 0%</span>
-          <span id="leg-md"><i class="dot" style="background:#8ab4f8"></i>M 0%</span>
+          <span id="leg-alu"><i class="dot" style="background:var(--pos)"></i>ALU 0%</span>
+          <span id="leg-br"><i class="dot" style="background:var(--warn)"></i>BR 0%</span>
+          <span id="leg-ram"><i class="dot" style="background:var(--err)"></i>RAM 0%</span>
+          <span id="leg-md"><i class="dot" style="background:var(--cyan)"></i>M 0%</span>
           <span id="leg-scale">auto</span>
         </div>
         <div class="spark-wrap">
-          <canvas id="gas-sparkline" width="360" height="32"></canvas>
+          <canvas id="gas-sparkline" width="360" height="36"></canvas>
         </div>
         <div class="gas-stats">
           <div><div class="gs-k">Tic</div><div id="m-tic-gas" class="gs-v">0</div></div>
@@ -455,18 +862,34 @@
     </aside>
   </div>
 
-  <details class="notes">
-    <summary>Architecture &amp; soundness notes</summary>
-    <ul>
-      <li><strong>Two pure RV32IM ELF32 guests (zero WASM proved):</strong> <code>doom_rv32i.elf</code> + <code>doom1.wad</code> runs the client-side <code>FastMachine</code> renderer with weighted gas metering (ALU 1, branch/jump 2, RAM 3, M-ext 3); <code>doom_logic_rv32i.elf</code> runs the stateful E1M1 physics/AI/combat loop proved end-to-end in a dedicated Rayon Web Worker.</li>
-      <li><strong>Proof system:</strong> <code>Pack32(bits)</code> BitZ commitment (<code>cm_1</code>, free 32-bit range checks), dual-prime (~110-bit) commit-before-<code>q</code> integer R1CS zerocheck over <code>Z</code>, <code>GF(2)</code> bitwise zerocheck directly on <code>cm_1</code>, and <code>GF(2^128)</code> offline State/Reg/RAM/ROM memory checking (<code>cm_2</code>). Public validity only — no HVZK blinding.</li>
-      <li><strong>Admission policy:</strong> <code>Rel128</code> enforces ≥128-bit query soundness (12-bit Fiat-Shamir grinding, halved to 6 effective bits) and ≥108-bit proximity gap (<code>rate 1/2</code> admits up to <code>12t</code> / <code>log=21</code>; <code>rate 1/8</code> admits up to <code>6t</code> / <code>log=20</code>). <code>Rel100</code> enforces ≥100-bit query soundness.</li>
-      <li><strong>Lockstep &amp; controls:</strong> Lockstep paces DOOM playback strictly from verified tic credits so rendering never outruns proof verification; toggle to <code>Free-run</code> to decouple. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</li>
-    </ul>
-  </details>
+  <section class="spec-section">
+    <p class="eyebrow">Architecture &amp; soundness</p>
+    <div class="spec-grid">
+      <article class="spec-card">
+        <div class="spec-num">01 / Dual RV32IM guests</div>
+        <h2>Zero WASM proved</h2>
+        <p><code>doom_rv32i.elf</code> + <code>doom1.wad</code> executes on client-side FastMachine with gas metering (ALU 1, branch 2, RAM 3, M-ext 3). <code>doom_logic_rv32i.elf</code> runs E1M1 physics/AI/combat and is proved end-to-end in a Rayon Web Worker.</p>
+      </article>
+      <article class="spec-card">
+        <div class="spec-num">02 / BitZ + Ligerito</div>
+        <h2>Packed polynomial proof</h2>
+        <p><code>Pack32(bits)</code> commitment (<code>cm_1</code>, free 32-bit range checks), dual-prime (~110-bit) commit-before-<code>q</code> integer R1CS zerocheck over <code>Z</code>, <code>GF(2)</code> bitwise zerocheck, and <code>GF(2^128)</code> offline memory checking (<code>cm_2</code>). Public validity only.</p>
+      </article>
+      <article class="spec-card">
+        <div class="spec-num">03 / Admission policy</div>
+        <h2>Soundness parameters</h2>
+        <p><code>Rel128</code> enforces ≥128-bit query soundness (12-bit Fiat-Shamir grinding, 6 effective bits) and ≥108-bit proximity gap. Rate <code>1/2</code> admits up to <code>12t</code> (<code>log=21</code>); rate <code>1/8</code> up to <code>6t</code> (<code>log=20</code>). <code>Rel100</code> enforces ≥100-bit queries.</p>
+      </article>
+      <article class="spec-card">
+        <div class="spec-num">04 / Lockstep &amp; controls</div>
+        <h2>Verified playback</h2>
+        <p>Lockstep paces DOOM strictly from verified tic credits so frames never outrun proof verification; switch to <code>Free-run</code> to decouple. Keys: <code>WASD</code>/arrows move, <code>Ctrl</code>/<code>F</code> fire, <code>Space</code>/<code>E</code> use, <code>Enter</code> menu.</p>
+      </article>
+    </div>
+  </section>
 
   <pre id="bench-result"></pre>
-</div>
+</main>
 
 <script type="module">
 import init, { initThreadPool, LigeritoVmDoom, LigeritoVmLogicProver } from "./pkg-rv32i/zkdoom_rv32i_wasm.js";
@@ -477,6 +900,8 @@ const statusEl = document.getElementById("status");
 const proofEl = document.getElementById("proof-status");
 const benchEl = document.getElementById("bench-result");
 const proverBadge = document.getElementById("prover-badge");
+const headerBackendPill = document.getElementById("header-backend-pill");
+const btnTheme = document.getElementById("btn-theme");
 const pFps = document.getElementById("p-fps");
 const pTimes = document.getElementById("p-times");
 const pCount = document.getElementById("p-count");
@@ -542,6 +967,8 @@ let doom = null;
 let logicElfBytes = null;
 let fallbackLogicProver = null;
 let proverBackend = "cpu"; // "webgpu" | "cpu" — active proving backend
+let proverWebGpuError = null;
+let disableWebGpu = false;
 let useMainThreadFallback = false;
 let proverWorker = null;
 let poolGen = 0;
@@ -592,7 +1019,13 @@ function fmtGas(g) {
 function drawSparkline(scaleMax) {
   const w = sparkCanvas.width;
   const h = sparkCanvas.height;
-  sparkCtx.fillStyle = "#0b0c0e";
+  const cs = getComputedStyle(document.documentElement);
+  const cBg = cs.getPropertyValue("--bg-2").trim() || "#10121B";
+  const cPos = cs.getPropertyValue("--pos").trim() || "#22C55E";
+  const cWarn = cs.getPropertyValue("--warn").trim() || "#F59E0B";
+  const cErr = cs.getPropertyValue("--err").trim() || "#EF4444";
+  const cCyan = cs.getPropertyValue("--cyan").trim() || "#38BDF8";
+  sparkCtx.fillStyle = cBg;
   sparkCtx.fillRect(0, 0, w, h);
   if (gasHistory.length === 0) return;
 
@@ -604,7 +1037,7 @@ function drawSparkline(scaleMax) {
     const bh = Math.min(h - 2, Math.max(2, (item.gas / maxVal) * (h - 2)));
     const y = h - bh;
     if (item.oog) {
-      sparkCtx.fillStyle = "#f85149";
+      sparkCtx.fillStyle = cErr;
       sparkCtx.fillRect(x + 1, y, Math.max(1, bw - 2), bh);
     } else {
       const tot = Math.max(item.gas, 1);
@@ -612,14 +1045,14 @@ function drawSparkline(scaleMax) {
       const hBr = bh * (item.br / tot);
       const hRam = bh * (item.ram / tot);
       const hMd = bh * ((item.md || 0) / tot);
-      sparkCtx.fillStyle = "#3fb950";
+      sparkCtx.fillStyle = cPos;
       sparkCtx.fillRect(x + 1, h - hAlu, Math.max(1, bw - 2), hAlu);
-      sparkCtx.fillStyle = "#d29922";
+      sparkCtx.fillStyle = cWarn;
       sparkCtx.fillRect(x + 1, h - hAlu - hBr, Math.max(1, bw - 2), hBr);
-      sparkCtx.fillStyle = "#f85149";
+      sparkCtx.fillStyle = cErr;
       sparkCtx.fillRect(x + 1, h - hAlu - hBr - hRam, Math.max(1, bw - 2), hRam);
       if (hMd > 0) {
-        sparkCtx.fillStyle = "#8ab4f8";
+        sparkCtx.fillStyle = cCyan;
         sparkCtx.fillRect(x + 1, h - hAlu - hBr - hRam - hMd, Math.max(1, bw - 2), hMd);
       }
     }
@@ -627,7 +1060,7 @@ function drawSparkline(scaleMax) {
 
   if (gasBudget > 0 && gasBudget <= maxVal) {
     const by = Math.max(1, Math.min(h - 1, h - (gasBudget / maxVal) * (h - 2)));
-    sparkCtx.strokeStyle = "#f85149";
+    sparkCtx.strokeStyle = cErr;
     sparkCtx.lineWidth = 1;
     sparkCtx.setLineDash([3, 3]);
     sparkCtx.beginPath();
@@ -653,10 +1086,10 @@ function updateGasHud(stats, wallMs) {
   barMd.style.width = ((md / scaleMax) * 100).toFixed(2) + "%";
 
   const denom = Math.max(g, 1);
-  legAlu.innerHTML = `<i class="dot" style="background:#3fb950"></i>ALU ${((alu / denom) * 100).toFixed(0)}%`;
-  legBr.innerHTML = `<i class="dot" style="background:#d29922"></i>BR ${((br / denom) * 100).toFixed(0)}%`;
-  legRam.innerHTML = `<i class="dot" style="background:#f85149"></i>RAM ${((ram / denom) * 100).toFixed(0)}%`;
-  legMd.innerHTML = `<i class="dot" style="background:#8ab4f8"></i>M ${((md / denom) * 100).toFixed(0)}%`;
+  legAlu.innerHTML = `<i class="dot" style="background:var(--pos)"></i>ALU ${((alu / denom) * 100).toFixed(0)}%`;
+  legBr.innerHTML = `<i class="dot" style="background:var(--warn)"></i>BR ${((br / denom) * 100).toFixed(0)}%`;
+  legRam.innerHTML = `<i class="dot" style="background:var(--err)"></i>RAM ${((ram / denom) * 100).toFixed(0)}%`;
+  legMd.innerHTML = `<i class="dot" style="background:var(--cyan)"></i>M ${((md / denom) * 100).toFixed(0)}%`;
   legScale.textContent = gasBudget > 0 ? `cap ${fmtGas(gasBudget)}` : fmtGas(scaleMax);
 
   if (stats.out_of_gas) {
@@ -714,12 +1147,44 @@ function populateThreadSelector(hw, initial) {
   }
 }
 
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  if (btnTheme) btnTheme.textContent = next === "dark" ? "Light" : "Dark";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", next === "dark" ? "#090A0F" : "#FAF8F5");
+  if (gasHistory.length > 0 && doom) {
+    const g = gasHistory[gasHistory.length - 1].gas;
+    const peak = Math.max(doom.peak_tic_gas, g, 1);
+    drawSparkline(gasBudget > 0 ? Math.max(gasBudget, g) : peak);
+  }
+}
+
+try {
+  applyTheme(localStorage.getItem("zkdoom_theme") || "dark");
+} catch (_) {
+  applyTheme("dark");
+}
+if (btnTheme) {
+  btnTheme.onclick = () => {
+    const cur = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    applyTheme(cur);
+    try { localStorage.setItem("zkdoom_theme", cur); } catch (_) {}
+  };
+}
+
 function updatePoolUi() {
   const modeTag = self.crossOriginIsolated
     ? (useMainThreadFallback ? `${activeThreads}T main` : `${activeThreads}T`)
     : "1T";
   const syncTag = lockstepMode ? `lockstep (${verifiedCredits})` : "free-run";
   pPool.textContent = `${modeTag} · ${syncTag}`;
+  if (headerBackendPill) {
+    const bLabel = workerBooting ? "BOOT" : proverBackend.toUpperCase();
+    const cls = workerBooting ? "backend-pill" : (proverBackend === "webgpu" ? "backend-pill gpu" : "backend-pill cpu");
+    headerBackendPill.className = cls;
+    headerBackendPill.innerHTML = `<i class="live-dot"></i>${bLabel} · ${modeTag}`;
+  }
   btnSync.textContent = lockstepMode ? "Lockstep" : "Free-run";
   btnSync.classList.toggle("active", lockstepMode);
   btnProveOff.classList.toggle("active", continuousMode === null);
@@ -809,6 +1274,7 @@ function spawnProverWorker(threads) {
         workerBooting = false;
         activeThreads = msg.threads || threads;
         proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
+        proverWebGpuError = msg.webgpuError || null;
         proverBadge.textContent = `ready ${activeThreads}T ${proverBackend}`;
         proverBadge.className = "badge ok";
         proofEl.textContent = `worker ready (${activeThreads}T rayon, ${proverBackend})`;
@@ -824,7 +1290,6 @@ function spawnProverWorker(threads) {
       if (msg.type === "proved") {
         if (msg.backend) {
           proverBackend = msg.backend === "webgpu" ? "webgpu" : "cpu";
-          proverBadge.textContent = `${proverBackend} #${verifiedCredits}`;
         }
         const p = pendingReqs.get(msg.reqId);
         if (p) {
@@ -859,6 +1324,7 @@ function spawnProverWorker(threads) {
       logicElfBytes: logicElfBytes.slice(),
       threads,
       isolated: Boolean(self.crossOriginIsolated),
+      disableWebGpu,
     });
   });
 }
@@ -880,10 +1346,16 @@ async function initProverWithFallback(threads) {
       }
     }
     fallbackLogicProver = new LigeritoVmLogicProver(logicElfBytes);
-    if (typeof fallbackLogicProver.init_webgpu === "function") {
+    if (!disableWebGpu && typeof fallbackLogicProver.init_webgpu === "function") {
       try {
-        if (await fallbackLogicProver.init_webgpu()) proverBackend = "webgpu";
+        if (await fallbackLogicProver.init_webgpu()) {
+          proverBackend = "webgpu";
+          proverWebGpuError = null;
+        } else if (typeof fallbackLogicProver.webgpu_error === "function") {
+          proverWebGpuError = fallbackLogicProver.webgpu_error() || "init_webgpu returned false";
+        }
       } catch (gpuErr) {
+        proverWebGpuError = String(gpuErr);
         console.warn("Main-thread init_webgpu failed, CPU fallback:", gpuErr);
       }
     }
@@ -962,6 +1434,7 @@ async function proveOneTic(inputMask, experimental, numTicsOverride, rateOverrid
 async function main() {
   const params = new URLSearchParams(location.search);
   const benchMode = params.get("bench") === "1";
+  disableWebGpu = params.get("webgpu") === "0" || params.get("webgpu") === "false";
   const hw = Math.max(1, navigator.hardwareConcurrency || 4);
   const reqThreads = parseInt(params.get("threads") || "", 10);
   selectedThreads =
@@ -1123,6 +1596,9 @@ async function main() {
       batch_tics: batchTics,
       log_inv_rate: logInvRate,
       worker_prover: !useMainThreadFallback,
+      backend: proverBackend,
+      webgpu: proverBackend === "webgpu",
+      webgpu_error: proverWebGpuError,
       user_agent: navigator.userAgent,
       load_ms: Number(loadMs.toFixed(1)),
       doom_elf_bytes: doomElf.length,

@@ -54,6 +54,10 @@ export class LigeritoVmLogicProver {
      * `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
      */
     webgpu_adapter(): string;
+    /**
+     * Last error returned by `init_webgpu()`, if initialization failed.
+     */
+    webgpu_error(): string | undefined;
 }
 
 /**
@@ -346,6 +350,7 @@ export interface InitOutput {
     readonly ligeritovmlogicprover_step_and_prove_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove_batch_async: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, number];
+    readonly ligeritovmlogicprover_webgpu_error: (a: number) => [number, number];
     readonly prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
@@ -366,7 +371,6 @@ export interface InitOutput {
     readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue__core_c07061ee534f5fd6___result__Result_____wasm_bindgen_e3c0b8c11305c2___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___js_sys_555293cdc28e193b___futures__task__wait_async_polyfill__MessageEvent______true_: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue______true__118: (a: number, b: number, c: any) => void;
     readonly memory: WebAssembly.Memory;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

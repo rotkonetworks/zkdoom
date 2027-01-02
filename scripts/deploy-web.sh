@@ -38,5 +38,5 @@ if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_PATH:-}" ]; then
 fi
 
 # shellcheck disable=SC2086
-rsync -avz --delete ${DEPLOY_SSH:--e ssh} web/ "$DEPLOY_HOST:$DEPLOY_PATH/"
+rsync -avz --delete --exclude serve.py ${DEPLOY_SSH:--e ssh} web/ "$DEPLOY_HOST:$DEPLOY_PATH/"
 echo "Deployed web/ to $DEPLOY_HOST:$DEPLOY_PATH"

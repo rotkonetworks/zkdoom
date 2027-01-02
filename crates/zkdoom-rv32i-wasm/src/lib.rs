@@ -380,6 +380,8 @@ pub struct LigeritoVmLogicProver {
     /// `None` until `init_webgpu()` succeeds; proving falls back to CPU.
     #[cfg(feature = "webgpu")]
     gpu_pcs: Option<WebGpuBitzPcs>,
+    #[cfg(feature = "webgpu")]
+    last_webgpu_error: Option<String>,
 }
 
 #[wasm_bindgen]
@@ -419,13 +421,25 @@ impl LigeritoVmLogicProver {
         match WebGpuBitzPcs::new_async().await {
             Ok(pcs) => {
                 self.gpu_pcs = Some(pcs);
+                self.last_webgpu_error = None;
                 true
             }
-            Err(_) => {
+            Err(e) => {
                 self.gpu_pcs = None;
+                self.last_webgpu_error = Some(e.to_string());
                 false
             }
         }
+    }
+
+    /// Last error returned by `init_webgpu()`, if initialization failed.
+    pub fn webgpu_error(&self) -> Option<String> {
+        #[cfg(feature = "webgpu")]
+        {
+            return self.last_webgpu_error.clone();
+        }
+        #[cfg(not(feature = "webgpu"))]
+        None
     }
 
     /// `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
@@ -504,6 +518,8 @@ impl LigeritoVmLogicProver {
             state_addr,
             #[cfg(feature = "webgpu")]
             gpu_pcs: None,
+            #[cfg(feature = "webgpu")]
+            last_webgpu_error: None,
         })
     }
 

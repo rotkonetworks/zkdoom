@@ -34,11 +34,19 @@ self.onmessage = async (e) => {
       // WebGPU first: bind a resident prover when the build has it and the
       // browser exposes an adapter; any failure keeps the CPU fallback.
       let backend = "cpu";
+      let webgpuError = null;
       if (!msg.disableWebGpu && typeof prover.init_webgpu === "function") {
         try {
-          if (await prover.init_webgpu()) backend = "webgpu";
+          if (await prover.init_webgpu()) {
+            backend = "webgpu";
+          } else if (typeof prover.webgpu_error === "function") {
+            webgpuError = prover.webgpu_error() || "init_webgpu returned false";
+          }
         } catch (gpuErr) {
-          console.warn("[prover-worker] init_webgpu failed, CPU fallback:", gpuErr);
+          webgpuError = String(gpuErr);
+        }
+        if (webgpuError) {
+          console.warn("[prover-worker] init_webgpu failed, CPU fallback:", webgpuError);
         }
       }
       initialized = true;
@@ -48,6 +56,7 @@ self.onmessage = async (e) => {
         webgpu: backend === "webgpu",
         backend,
         adapter: typeof prover.webgpu_adapter === "function" ? prover.webgpu_adapter() : backend,
+        webgpuError,
       });
       return;
     }
