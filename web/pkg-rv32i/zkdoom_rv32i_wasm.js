@@ -280,6 +280,14 @@ export class LigeritoVmLogicProver {
         wasm.__wbg_ligeritovmlogicprover_free(ptr, 0);
     }
     /**
+     * Current value of the fast GPU GKR prover flag.
+     * @returns {boolean}
+     */
+    fast_gpu_gkr() {
+        const ret = wasm.ligeritovmlogicprover_fast_gpu_gkr(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * Try to bring up a resident WebGPU BitZ prover (shared `wgpu::Device` +
      * `WebGpuProver` + `WebGpuGkrProver`). Returns `true` on success and keeps
      * `self` on the CPU path otherwise; proving never fails just because the
@@ -303,6 +311,13 @@ export class LigeritoVmLogicProver {
         this.__wbg_ptr = ret[0];
         LigeritoVmLogicProverFinalization.register(this, this.__wbg_ptr, this);
         return this;
+    }
+    /**
+     * Toggle the fast GPU GKR prover flag live on the resident WebGPU prover.
+     * @param {boolean} enabled
+     */
+    set_fast_gpu_gkr(enabled) {
+        wasm.ligeritovmlogicprover_set_fast_gpu_gkr(this.__wbg_ptr, enabled);
     }
     /**
      * @param {number} input_mask
@@ -343,6 +358,21 @@ export class LigeritoVmLogicProver {
      */
     step_and_prove_batch_async(input_mask, num_tics, experimental, log_inv_rate) {
         const ret = wasm.ligeritovmlogicprover_step_and_prove_batch_async(this.__wbg_ptr, input_mask, num_tics, experimental, log_inv_rate);
+        return ret;
+    }
+    /**
+     * Async pipelined prove-only path: proves the batch (WebGPU when bound, else CPU),
+     * optimistically commits `self.ram` so batch `N+1` can begin immediately, and returns
+     * all `LogicProofStats` fields plus `verified: false` and `proof_payload: Uint8Array`
+     * for parallel verification in [`LigeritoVmLogicVerifier::verify_payload`].
+     * @param {number} input_mask
+     * @param {number} num_tics
+     * @param {boolean} experimental
+     * @param {number} log_inv_rate
+     * @returns {Promise<any>}
+     */
+    step_and_prove_only_batch_async(input_mask, num_tics, experimental, log_inv_rate) {
+        const ret = wasm.ligeritovmlogicprover_step_and_prove_only_batch_async(this.__wbg_ptr, input_mask, num_tics, experimental, log_inv_rate);
         return ret;
     }
     /**
@@ -389,6 +419,50 @@ export class LigeritoVmLogicProver {
     }
 }
 if (Symbol.dispose) LigeritoVmLogicProver.prototype[Symbol.dispose] = LigeritoVmLogicProver.prototype.free;
+
+/**
+ * Standalone verifier for pipelined proof verification inside a dedicated Web Worker.
+ */
+export class LigeritoVmLogicVerifier {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        LigeritoVmLogicVerifierFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_ligeritovmlogicverifier_free(ptr, 0);
+    }
+    /**
+     * @param {Uint8Array} logic_elf
+     */
+    constructor(logic_elf) {
+        const ptr0 = passArray8ToWasm0(logic_elf, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ligeritovmlogicverifier_new(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        LigeritoVmLogicVerifierFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Uint8Array} payload
+     * @returns {VerifyPayloadResult}
+     */
+    verify_payload(payload) {
+        const ptr0 = passArray8ToWasm0(payload, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.ligeritovmlogicverifier_verify_payload(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return VerifyPayloadResult.__wrap(ret[0]);
+    }
+}
+if (Symbol.dispose) LigeritoVmLogicVerifier.prototype[Symbol.dispose] = LigeritoVmLogicVerifier.prototype.free;
 
 /**
  * Statistics returned by a real full-step `ligerito-vm` proof over `doom_logic_rv32i.elf`.
@@ -786,6 +860,68 @@ export class TickStats {
     }
 }
 if (Symbol.dispose) TickStats.prototype[Symbol.dispose] = TickStats.prototype.free;
+
+/**
+ * Result returned by [`LigeritoVmLogicVerifier::verify_payload`].
+ */
+export class VerifyPayloadResult {
+    static __wrap(ptr) {
+        const obj = Object.create(VerifyPayloadResult.prototype);
+        obj.__wbg_ptr = ptr;
+        VerifyPayloadResultFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        VerifyPayloadResultFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_verifypayloadresult_free(ptr, 0);
+    }
+    /**
+     * @returns {boolean}
+     */
+    get ok() {
+        const ret = wasm.__wbg_get_verifypayloadresult_ok(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {number}
+     */
+    get state_hash() {
+        const ret = wasm.__wbg_get_verifypayloadresult_state_hash(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    get verify_ms() {
+        const ret = wasm.__wbg_get_verifypayloadresult_verify_ms(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @param {boolean} arg0
+     */
+    set ok(arg0) {
+        wasm.__wbg_set_verifypayloadresult_ok(this.__wbg_ptr, arg0);
+    }
+    /**
+     * @param {number} arg0
+     */
+    set state_hash(arg0) {
+        wasm.__wbg_set_verifypayloadresult_state_hash(this.__wbg_ptr, arg0);
+    }
+    /**
+     * @param {number} arg0
+     */
+    set verify_ms(arg0) {
+        wasm.__wbg_set_verifypayloadresult_verify_ms(this.__wbg_ptr, arg0);
+    }
+}
+if (Symbol.dispose) VerifyPayloadResult.prototype[Symbol.dispose] = VerifyPayloadResult.prototype.free;
 
 /**
  * Persistent browser WebGPU Ligerito prover sharing one `GPUDevice` and compiled WGSL pipelines.
@@ -1837,17 +1973,17 @@ function __wbg_get_imports(memory) {
             arg0.writeBuffer(arg1, arg2, arg3, arg4, arg5);
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 485, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 520, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 550, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 585, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___wasm_bindgen_e3c0b8c11305c2___JsValue__core_c07061ee534f5fd6___result__Result_____wasm_bindgen_e3c0b8c11305c2___JsError___true_);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 552, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 587, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_e3c0b8c11305c2___convert__closures_____invoke___js_sys_555293cdc28e193b___futures__task__wait_async_polyfill__MessageEvent______true_);
             return ret;
         },
@@ -1949,12 +2085,18 @@ const LigeritoVmDoomFinalization = (typeof FinalizationRegistry === 'undefined')
 const LigeritoVmLogicProverFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_ligeritovmlogicprover_free(ptr, 1));
+const LigeritoVmLogicVerifierFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_ligeritovmlogicverifier_free(ptr, 1));
 const LogicProofStatsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_logicproofstats_free(ptr, 1));
 const TickStatsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_tickstats_free(ptr, 1));
+const VerifyPayloadResultFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_verifypayloadresult_free(ptr, 1));
 const WebGpuLigeritoProverFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_webgpuligeritoprover_free(ptr, 1));

@@ -35,6 +35,10 @@ export class LigeritoVmLogicProver {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Current value of the fast GPU GKR prover flag.
+     */
+    fast_gpu_gkr(): boolean;
+    /**
      * Try to bring up a resident WebGPU BitZ prover (shared `wgpu::Device` +
      * `WebGpuProver` + `WebGpuGkrProver`). Returns `true` on success and keeps
      * `self` on the CPU path otherwise; proving never fails just because the
@@ -42,6 +46,10 @@ export class LigeritoVmLogicProver {
      */
     init_webgpu(): Promise<boolean>;
     constructor(logic_elf_bytes: Uint8Array);
+    /**
+     * Toggle the fast GPU GKR prover flag live on the resident WebGPU prover.
+     */
+    set_fast_gpu_gkr(enabled: boolean): void;
     step_and_prove(input_mask: number, hvzk: boolean, experimental: boolean): LogicProofStats;
     step_and_prove_batch(input_mask: number, num_tics: number, experimental: boolean, log_inv_rate: number): LogicProofStats;
     /**
@@ -50,6 +58,13 @@ export class LigeritoVmLogicProver {
      * verify / commit pipeline as the sync path).
      */
     step_and_prove_batch_async(input_mask: number, num_tics: number, experimental: boolean, log_inv_rate: number): Promise<LogicProofStats>;
+    /**
+     * Async pipelined prove-only path: proves the batch (WebGPU when bound, else CPU),
+     * optimistically commits `self.ram` so batch `N+1` can begin immediately, and returns
+     * all `LogicProofStats` fields plus `verified: false` and `proof_payload: Uint8Array`
+     * for parallel verification in [`LigeritoVmLogicVerifier::verify_payload`].
+     */
+    step_and_prove_only_batch_async(input_mask: number, num_tics: number, experimental: boolean, log_inv_rate: number): Promise<any>;
     /**
      * `"webgpu"` when a resident GPU prover is bound, else `"cpu"`.
      */
@@ -62,6 +77,16 @@ export class LigeritoVmLogicProver {
      * Last error returned by `init_webgpu()`, if initialization failed.
      */
     webgpu_error(): string | undefined;
+}
+
+/**
+ * Standalone verifier for pipelined proof verification inside a dedicated Web Worker.
+ */
+export class LigeritoVmLogicVerifier {
+    free(): void;
+    [Symbol.dispose](): void;
+    constructor(logic_elf: Uint8Array);
+    verify_payload(payload: Uint8Array): VerifyPayloadResult;
 }
 
 /**
@@ -107,6 +132,18 @@ export class TickStats {
     muldiv_gas: number;
     out_of_gas: boolean;
     ram_gas: number;
+}
+
+/**
+ * Result returned by [`LigeritoVmLogicVerifier::verify_payload`].
+ */
+export class VerifyPayloadResult {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    ok: boolean;
+    state_hash: number;
+    verify_ms: number;
 }
 
 /**
@@ -291,8 +328,12 @@ export interface InitOutput {
     readonly __wbg_get_tickstats_muldiv_gas: (a: number) => number;
     readonly __wbg_get_tickstats_out_of_gas: (a: number) => number;
     readonly __wbg_get_tickstats_ram_gas: (a: number) => number;
+    readonly __wbg_get_verifypayloadresult_ok: (a: number) => number;
+    readonly __wbg_get_verifypayloadresult_state_hash: (a: number) => number;
+    readonly __wbg_get_verifypayloadresult_verify_ms: (a: number) => number;
     readonly __wbg_ligeritovmdoom_free: (a: number, b: number) => void;
     readonly __wbg_ligeritovmlogicprover_free: (a: number, b: number) => void;
+    readonly __wbg_ligeritovmlogicverifier_free: (a: number, b: number) => void;
     readonly __wbg_logicproofstats_free: (a: number, b: number) => void;
     readonly __wbg_set_ligeritovmdoom_code_instrs: (a: number, b: number) => void;
     readonly __wbg_set_ligeritovmdoom_height: (a: number, b: number) => void;
@@ -335,7 +376,11 @@ export interface InitOutput {
     readonly __wbg_set_tickstats_muldiv_gas: (a: number, b: number) => void;
     readonly __wbg_set_tickstats_out_of_gas: (a: number, b: number) => void;
     readonly __wbg_set_tickstats_ram_gas: (a: number, b: number) => void;
+    readonly __wbg_set_verifypayloadresult_ok: (a: number, b: number) => void;
+    readonly __wbg_set_verifypayloadresult_state_hash: (a: number, b: number) => void;
+    readonly __wbg_set_verifypayloadresult_verify_ms: (a: number, b: number) => void;
     readonly __wbg_tickstats_free: (a: number, b: number) => void;
+    readonly __wbg_verifypayloadresult_free: (a: number, b: number) => void;
     readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
     readonly __wbg_webgpuligeritoprover_free: (a: number, b: number) => void;
     readonly generate_and_prove: (a: number, b: bigint, c: number, d: number) => [number, number, number, number];
@@ -348,14 +393,19 @@ export interface InitOutput {
     readonly ligeritovmdoom_rgba_bytes: (a: number) => [number, number];
     readonly ligeritovmdoom_tick: (a: number, b: number) => [number, number, number];
     readonly ligeritovmdoom_tick_with_gas_limit: (a: number, b: number, c: number) => [number, number, number];
+    readonly ligeritovmlogicprover_fast_gpu_gkr: (a: number) => number;
     readonly ligeritovmlogicprover_init_webgpu: (a: number) => any;
     readonly ligeritovmlogicprover_new: (a: number, b: number) => [number, number, number];
+    readonly ligeritovmlogicprover_set_fast_gpu_gkr: (a: number, b: number) => void;
     readonly ligeritovmlogicprover_step_and_prove: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove_batch: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly ligeritovmlogicprover_step_and_prove_batch_async: (a: number, b: number, c: number, d: number, e: number) => any;
+    readonly ligeritovmlogicprover_step_and_prove_only_batch_async: (a: number, b: number, c: number, d: number, e: number) => any;
     readonly ligeritovmlogicprover_webgpu_adapter: (a: number) => [number, number];
     readonly ligeritovmlogicprover_webgpu_adapter_name: (a: number) => [number, number];
     readonly ligeritovmlogicprover_webgpu_error: (a: number) => [number, number];
+    readonly ligeritovmlogicverifier_new: (a: number, b: number) => [number, number, number];
+    readonly ligeritovmlogicverifier_verify_payload: (a: number, b: number, c: number) => [number, number, number];
     readonly prove: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly verify: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;

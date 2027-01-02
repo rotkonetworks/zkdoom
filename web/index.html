@@ -300,7 +300,8 @@
     align-items: center;
     gap: 8px;
   }
-  details.adv-drawer.gas-drawer > summary::after { content: none; }
+  details.adv-drawer.gas-drawer > summary::after,
+  details.adv-drawer.gas-drawer[open] > summary::after { content: none; }
   details.gas-drawer > summary .gas-chev { font-size: 12px; color: var(--fg-dim); }
   details.gas-drawer[open] > summary .gas-chev::before { content: "−"; }
   details.gas-drawer:not([open]) > summary .gas-chev::before { content: "+"; }
@@ -1271,7 +1272,7 @@
       </section>
 
       <section id="gas-panel" class="card">
-        <details class="adv-drawer gas-drawer" style="margin-top:0; border-top:0; padding-top:0;">
+        <details class="adv-drawer gas-drawer" open style="margin-top:0; border-top:0; padding-top:0;">
           <summary>
             <span class="gas-sum-left"><span class="eyebrow">RV32IM gas meter</span></span>
             <span class="gas-sum-right"><span id="gas-badge" class="badge ok">ok</span><span class="gas-chev"></span></span>
@@ -1342,8 +1343,8 @@ const WASM_JS_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm.js", import.meta.url)
 const WASM_BIN_URL = new URL("./pkg-rv32i/zkdoom_rv32i_wasm_bg.wasm", import.meta.url).href;
 const WORKER_URL = new URL("./rv32i-prover-worker.js", import.meta.url).href;
 const VERIFIER_WORKER_URL = new URL("./rv32i-verifier-worker.js", import.meta.url).href;
-const FAST_GUEST_4K_FRAMES = 30;
-const FAST_GUEST_8K_FRAMES = 60;
+const FAST_GUEST_4K_FRAMES = 20;
+const FAST_GUEST_8K_FRAMES = 42;
 
 const statusEl = document.getElementById("status");
 const proofEl = document.getElementById("proof-status");
@@ -2835,7 +2836,7 @@ async function main() {
       load_ms: Number(loadMs.toFixed(1)),
       doom_elf_bytes: doomElf.length,
       wad_bytes: wadBytes.length,
-      logic_elf_bytes: logicElf.length,
+      logic_elf_bytes: logicElfBytes.length,
       code_instrs: doom.code_instrs,
       init_ms: Number(initWallMs.toFixed(1)),
       init_cycles: doom.init_cycles,

@@ -1981,6 +1981,8 @@ dependencies = [
  "getrandom",
  "js-sys",
  "ligerito-vm",
+ "postcard",
+ "serde",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-rayon",

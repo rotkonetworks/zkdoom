@@ -524,6 +524,7 @@ impl LigeritoVmLogicProver {
     pub async fn init_webgpu(&mut self) -> bool {
         match WebGpuBitzPcs::new_async().await {
             Ok(pcs) => {
+                pcs.set_fast_gpu_gkr(self.fast_gpu_gkr);
                 self.gpu_pcs = Some(pcs);
                 self.last_webgpu_error = None;
                 true
@@ -546,9 +547,13 @@ impl LigeritoVmLogicProver {
         None
     }
 
-    /// Toggle the fast GPU GKR prover flag (stored on the prover for Phase 3 wiring).
+    /// Toggle the fast GPU GKR prover flag live on the resident WebGPU prover.
     pub fn set_fast_gpu_gkr(&mut self, enabled: bool) {
         self.fast_gpu_gkr = enabled;
+        #[cfg(feature = "webgpu")]
+        if let Some(pcs) = self.gpu_pcs.as_ref() {
+            pcs.set_fast_gpu_gkr(enabled);
+        }
     }
 
     /// Current value of the fast GPU GKR prover flag.
